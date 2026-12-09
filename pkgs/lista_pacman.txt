@@ -104,6 +104,7 @@ compiler-rt
 composefs
 confuse
 conmon
+containerd
 containers-common
 coreutils
 cpio
@@ -117,6 +118,7 @@ crun
 crypto++
 cryptsetup
 curl
+curl-impersonate
 dart-sass
 dav1d
 db5.3
@@ -130,12 +132,12 @@ default-cursors
 deno
 desktop-file-utils
 device-mapper
-dgop
 diffutils
 dkms
 dmidecode
 docbook-xml
 docbook-xsl
+docker
 double-conversion
 doxygen
 dtc
@@ -476,6 +478,7 @@ libelf
 libepoxy
 libepubgen
 libetonyek
+libev
 libevdev
 libevent
 libexif
@@ -501,6 +504,7 @@ libgnomekbd
 libgomp
 libgoom2
 libgpg-error
+libgpiod
 libgsf
 libgudev
 libgusb
@@ -591,6 +595,7 @@ libosinfo
 libp11-kit
 libpagemaker
 libpaper
+libpathrs
 libpcap
 libpciaccess
 libpgm
@@ -878,6 +883,7 @@ pangomm-2.48
 papirus-icon-theme
 parallel
 parted
+pass
 passt
 patch
 patchelf
@@ -947,6 +953,7 @@ python-astor
 python-asttokens
 python-astunparse
 python-async-lru
+python-async-timeout
 python-attrs
 python-audioop-lts
 python-autocommand
@@ -978,6 +985,7 @@ python-crashtest
 python-cryptography
 python-css-parser
 python-cssselect
+python-curl_cffi
 python-cycler
 python-datasets
 python-dateutil
@@ -998,6 +1006,7 @@ python-dulwich
 python-dunamai
 python-editables
 python-email-validator
+python-eventlet
 python-execnet
 python-executing
 python-fastapi
@@ -1015,8 +1024,10 @@ python-fonttools
 python-frozenlist
 python-fsspec
 python-gast
+python-gevent
 python-gmpy2
 python-gobject
+python-greenlet
 python-grpcio
 python-grpcio-tools
 python-h11
@@ -1175,6 +1186,7 @@ python-pyjwt
 python-pykakasi
 python-pylast
 python-pymongo
+python-pyotp
 python-pyparsing
 python-pyppmd
 python-pypresence
@@ -1197,6 +1209,7 @@ python-python-discovery
 python-python-multipart
 python-pytokens
 python-pytorch
+python-pytube
 python-pytz
 python-pyxdg
 python-pyzmq
@@ -1231,6 +1244,7 @@ python-setuptools-scm
 python-sgmllib3k
 python-shellingham
 python-six
+python-slugify
 python-sniffio
 python-sortedcontainers
 python-soupsieve
@@ -1242,6 +1256,7 @@ python-tekore
 python-tempora
 python-tensorflow
 python-termcolor
+python-text-unidecode
 python-texttable
 python-threadpoolctl
 python-tidalapi
@@ -1265,6 +1280,7 @@ python-urwid
 python-userpath
 python-uv-build
 python-uv-dynamic-versioning
+python-validators
 python-vcs-versioning
 python-virtualenv
 python-waitress
@@ -1279,8 +1295,11 @@ python-wrapt
 python-xxhash
 python-yaml
 python-yarl
+python-ytmusicapi
 python-zeroconf
 python-zipp
+python-zope-event
+python-zope-interface
 python-zstandard
 qbittorrent
 qca-qt6
@@ -1371,6 +1390,7 @@ ruby-erb
 rubygems
 ruff
 run-parts
+runc
 rust
 rust-bindgen
 s2n-tls
@@ -1437,7 +1457,9 @@ tdb
 tensorboard
 tesseract
 tesseract-data-afr
+tesseract-data-eng
 tesseract-data-osd
+tesseract-data-spa
 tevent
 texinfo
 texlive-basic
