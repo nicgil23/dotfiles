@@ -76,5 +76,6 @@
 ,
 "material-code.primaryColor": "",
 "jupyter.askForKernelRestart": false,
-"workbench.colorTheme": "HyprLuna Material"
+"workbench.colorTheme": "HyprLuna Material",
+"extensions.ignoreRecommendations": true
 }

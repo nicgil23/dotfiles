@@ -36,3 +36,6 @@ hyprland/.config/nandoroid/**
 !hyprland/.config/nandoroid/presets/
 !hyprland/.config/nandoroid/presets/**
 hyprland/.config/hypr/nandoroid/user_persistence.conf
+
+# OpenCode secrets
+hyprland/.config/opencode/service.json

@@ -2,7 +2,7 @@
 export ZSH="$HOME/.config/ohmyzsh"
 
 # Centralized PATH definition (without duplicates)
-export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.go/bin:$PATH"
 
 # Icon and Desktop app recognition for QuickShell and other launchers (Flatpak)
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/var/lib/flatpak/exports/share:$HOME/.local/share/flatpak/exports/share"
