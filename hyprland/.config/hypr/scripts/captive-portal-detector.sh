@@ -52,7 +52,21 @@ check_connectivity_state() {
     fi
 
     # 2. Comprobación HTTP en caso de que NetworkManager aún no haya actualizado el estado
-    for probe in "${PROBE_URLS[@]}"; do
+    # Detecta tanto redirecciones (301-308) como portales modernos que devuelven 200 OK con HTML/JS.
+    local ff_resp ff_code ff_body
+    ff_resp=$(curl -s -m 3 -w "\n%{http_code}" "http://detectportal.firefox.com/success.txt" 2>/dev/null)
+    ff_code=$(printf '%s\n' "$ff_resp" | tail -n 1)
+    ff_body=$(printf '%s\n' "$ff_resp" | sed '$d' | tr -d '\r\n')
+
+    if [[ "$ff_code" =~ ^(301|302|303|307|308)$ ]]; then
+        echo "portal"
+        return 0
+    elif [ "$ff_code" = "200" ] && [ -n "$ff_body" ] && [ "$ff_body" != "success" ]; then
+        echo "portal"
+        return 0
+    fi
+
+    for probe in "${PROBE_URLS[@]:1}"; do
         local http_code
         http_code=$(curl -s -o /dev/null -w "%{http_code}" -m 3 "$probe" 2>/dev/null)
         if [[ "$http_code" =~ ^(301|302|303|307|308)$ ]]; then

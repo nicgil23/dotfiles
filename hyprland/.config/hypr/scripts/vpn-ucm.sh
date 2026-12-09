@@ -11,20 +11,16 @@ if pgrep -x "openconnect" >/dev/null; then
   exit 0
 fi
 
-# Solicitamos la conexión de tipo SAML
-VPN_CMD=$(gp-saml-gui --gateway "$GATEWAY" 2>&1 | awk "/^[[:space:]]*echo/,/${GATEWAY}/" | sed "s/sudo /pkexec /")
-echo "${VPN_CMD}"
-
-# Verificamos si se ha obtenido un comando válido
-if [ $? -eq 0 ] && [ -n "$VPN_CMD" ]; then
-  eval "$VPN_CMD --background"
-
+# Solicitamos la conexión de tipo SAML delegando pkexec + openconnect directamente
+# a gp-saml-gui (pasa la cookie por stdin sin eval ni exposición en ps).
+if gp-saml-gui --gateway --pkexec-openconnect "$GATEWAY" -- --background; then
   if pgrep -x "openconnect" >/dev/null; then
     notify-send "VPN UCM" "Autenticación exitosa. Conexión con ${GATEWAY} establecida correctamente."
-  else 
-    notify-send "VPN UCM" "Error al intentar conseguir establecer conexión con ${GATEWAY}."
+  else
+    notify-send "VPN UCM" "Error al intentar establecer conexión con ${GATEWAY}."
+    exit 1
   fi
 else
-  notify-send "VPN UCM" "Error al intentar conseguir el token de autenticación. Verifique sus credenciales o la conexión."
+  notify-send "VPN UCM" "Error al intentar conseguir el token de autenticación o al elevar privilegios."
   exit 1
 fi
