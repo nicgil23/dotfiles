@@ -96,7 +96,7 @@ Singleton {
                 break;
                 
             case ScreenshotAction.Action.CharRecognition:
-                cmdArray = ["bash", "-c", `${cropInPlace} && tesseract '${shellEscape(screenshotPath)}' stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\n' '+' | sed 's/\\+$/\\n/') | wl-copy && ${cleanup}`];
+                cmdArray = ["bash", "-c", `${cropInPlace} && magick '${shellEscape(screenshotPath)}' -resize 200% -colorspace Gray png:- | tesseract stdin stdout -l spa+eng | wl-copy && notify-send 'OCR' 'Texto copiado al portapapeles' && ${cleanup}`];
                 break;
                 
             case ScreenshotAction.Action.MathRecognition:
