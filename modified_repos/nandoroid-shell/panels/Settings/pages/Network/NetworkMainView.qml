@@ -48,9 +48,22 @@ import Quickshell
                                 width: wifiList.width
                                 height: networkCol.implicitHeight
                                 
-                                property bool expanded: modelData.askingPassword
-                                property bool autoconnect: true 
-                                property bool showPassword: false
+                                property bool expanded: false
+
+                                Connections {
+                                    target: modelData
+                                    function onAskingPasswordChanged() {
+                                        if (modelData.askingPassword) {
+                                            networkItem.expanded = true;
+                                        }
+                                    }
+                                }
+
+                                onExpandedChanged: {
+                                    if (!expanded && modelData.askingPassword) {
+                                        modelData.askingPassword = false;
+                                    }
+                                }
 
                                 ColumnLayout {
                                     id: networkCol
@@ -92,12 +105,12 @@ import Quickshell
                                         onClicked: {
                                             if (modelData.active) {
                                                 Network.disconnectWifiNetwork();
-                                            } else if (modelData.isSaved) {
+                                            } else if (modelData.isSaved || modelData.isOpen) {
                                                 Network.connectToWifiNetwork(modelData);
                                             } else {
                                                 modelData.askingPassword = !modelData.askingPassword;
                                                 if (modelData.askingPassword) {
-                                                    passInput.forceActiveFocus();
+                                                    mainAuthForm.focusPrimary();
                                                 }
                                             }
                                         }
@@ -134,24 +147,47 @@ import Quickshell
                                                     Layout.fillWidth: true
                                                 }
                                                 StyledText {
-                                                    text: modelData.active ? "Connected" : (modelData.isSecure ? "Secured" : "Open")
+                                                    text: {
+                                                        if (modelData.active && Network.captivePortal) return "Sign in required · " + modelData.securityLabel;
+                                                        if (modelData.active) return "Connected · " + modelData.securityLabel;
+                                                        if (modelData.isSaved) return "Saved · " + modelData.securityLabel;
+                                                        return modelData.band ? (modelData.securityLabel + " · " + modelData.band) : modelData.securityLabel;
+                                                    }
                                                     font.pixelSize: Appearance.font.pixelSize.small
-                                                    color: Appearance.colors.colSubtext
+                                                    color: (modelData.active && Network.captivePortal) ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
                                                     Layout.fillWidth: true
+                                                    elide: Text.ElideRight
                                                 }
                                             }
 
                                             RowLayout {
                                                 spacing: 8 * Appearance.effectiveScale
+                                                RippleButton {
+                                                    visible: modelData.active && Network.captivePortal
+                                                    implicitWidth: mainSignInLabel.implicitWidth + 18 * Appearance.effectiveScale
+                                                    implicitHeight: 30 * Appearance.effectiveScale
+                                                    buttonRadius: 15 * Appearance.effectiveScale
+                                                    colBackground: Appearance.colors.colPrimary
+                                                    colBackgroundHover: Qt.darker(Appearance.colors.colPrimary, 1.1)
+                                                    onClicked: Network.openCaptivePortal()
+                                                    StyledText {
+                                                        id: mainSignInLabel
+                                                        anchors.centerIn: parent
+                                                        text: "Sign in"
+                                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                                        font.weight: Font.Medium
+                                                        color: Appearance.colors.colOnPrimary
+                                                    }
+                                                }
                                                 MaterialSymbol {
-                                                    visible: modelData.active
+                                                    visible: modelData.active && !Network.captivePortal
                                                     text: "check"
                                                     iconSize: 24 * Appearance.effectiveScale
                                                     color: Appearance.colors.colPrimary
                                                 }
                                                 MaterialSymbol {
                                                     visible: modelData.isSecure && !modelData.active
-                                                    text: "lock"
+                                                    text: modelData.isEnterprise ? "verified_user" : "lock"
                                                     iconSize: 20 * Appearance.effectiveScale
                                                     color: Appearance.colors.colSubtext
                                                 }
@@ -207,119 +243,64 @@ import Quickshell
 
                                         ColumnLayout {
                                             id: expansionCol
-                                            anchors.fill: parent
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
                                             anchors.margins: 12 * Appearance.effectiveScale
-                                            spacing: 16 * Appearance.effectiveScale
+                                            spacing: 12 * Appearance.effectiveScale
 
-                                            // ── Mode: UNSAVED (Password Entry) ──
-                                            ColumnLayout {
+                                            // ── Mode: UNSAVED / EDITING (Full Auth Form) ──
+                                            WifiAuthForm {
+                                                id: mainAuthForm
                                                 Layout.fillWidth: true
-                                                spacing: 8 * Appearance.effectiveScale
-                                                visible: (!modelData.active && (!modelData.isSaved || modelData.askingPassword))
-
-                                                Rectangle {
-                                                    Layout.fillWidth: true
-                                                    Layout.preferredHeight: 48 * Appearance.effectiveScale
-                                                    radius: 12 * Appearance.effectiveScale
-                                                    color: Appearance.colors.colLayer1
-                                                    border.color: passInput.input.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutline
-                                                    border.width: Math.max(1, 1 * Appearance.effectiveScale)
-
-                                                    RowLayout {
-                                                        anchors.fill: parent
-                                                        anchors.leftMargin: 12 * Appearance.effectiveScale
-                                                        anchors.rightMargin: 8 * Appearance.effectiveScale
-                                                        
-                                                        StyledTextInput {
-                                                            id: passInput
-                                                            Layout.fillWidth: true
-                                                            echoMode: networkItem.showPassword ? TextInput.Normal : TextInput.Password
-                                                            placeholder: "Enter Password..."
-                                                            backgroundColor: "transparent"
-                                                            inputRadius: 0
-                                                            showActiveBorder: false
-                                                            borderInactiveWidth: 0
-                                                        }
-
-                                                        RippleButton {
-                                                            implicitWidth: 32 * Appearance.effectiveScale
-                                                            implicitHeight: 32 * Appearance.effectiveScale
-                                                            buttonRadius: 16 * Appearance.effectiveScale
-                                                            colBackground: "transparent"
-                                                            onClicked: networkItem.showPassword = !networkItem.showPassword
-                                                            MaterialSymbol {
-                                                                anchors.centerIn: parent
-                                                                text: networkItem.showPassword ? "visibility_off" : "visibility"
-                                                                iconSize: 20 * Appearance.effectiveScale
-                                                                color: Appearance.colors.colSubtext
-                                                            }
-                                                        }
-                                                    }
+                                                visible: modelData.askingPassword || (!modelData.active && !modelData.isSaved)
+                                                compact: false
+                                                showAutoconnect: true
+                                                showConnectButton: true
+                                                showCancelButton: modelData.askingPassword && (modelData.isSaved || modelData.active)
+                                                ssid: modelData.ssid
+                                                securityType: modelData.securityType
+                                                onSubmitted: {
+                                                    modelData.askingPassword = false;
+                                                    networkItem.expanded = false;
                                                 }
-
-                                                RowLayout {
-                                                    spacing: 8 * Appearance.effectiveScale
-                                                    RippleButton {
-                                                        implicitWidth: 32 * Appearance.effectiveScale
-                                                        implicitHeight: 32 * Appearance.effectiveScale
-                                                        buttonRadius: 8 * Appearance.effectiveScale
-                                                        colBackground: "transparent"
-                                                        onClicked: networkItem.autoconnect = !networkItem.autoconnect
-                                                        contentItem: MaterialSymbol {
-                                                            anchors.centerIn: parent
-                                                            text: networkItem.autoconnect ? "check_box" : "check_box_outline_blank"
-                                                            iconSize: 20 * Appearance.effectiveScale
-                                                            color: networkItem.autoconnect ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
-                                                        }
-                                                    }
-                                                    StyledText {
-                                                        text: "Connect automatically"
-                                                        font.pixelSize: Appearance.font.pixelSize.small
-                                                        color: Appearance.colors.colSubtext
-                                                    }
-                                                }
-
-                                                RowLayout {
-                                                    Layout.fillWidth: true
-                                                    spacing: 12 * Appearance.effectiveScale
-                                                    Item { Layout.fillWidth: true }
-                                                    RippleButton {
-                                                        buttonText: "Connect"
-                                                        implicitWidth: 100 * Appearance.effectiveScale
-                                                        implicitHeight: 36 * Appearance.effectiveScale
-                                                        buttonRadius: 18 * Appearance.effectiveScale
-                                                        colBackground: Appearance.colors.colPrimary
-                                                        colText: Appearance.colors.colOnPrimary
-                                                        enabled: passInput.text.length > 0
-                                                        onClicked: {
-                                                            Network.connectWithPassword(modelData.ssid, passInput.text, false, networkItem.autoconnect);
-                                                            modelData.askingPassword = false;
-                                                        }
-                                                    }
+                                                onCancelled: {
+                                                    modelData.askingPassword = false;
                                                 }
                                             }
 
-                                            // ── Mode: SAVED (Management) ──
+                                            // ── Mode: SAVED / ACTIVE (Management) ──
                                             ColumnLayout {
                                                 Layout.fillWidth: true
-                                                spacing: 12 * Appearance.effectiveScale
+                                                spacing: 10 * Appearance.effectiveScale
                                                 visible: (modelData.isSaved || modelData.active) && !modelData.askingPassword
+
+                                                StyledText {
+                                                    Layout.fillWidth: true
+                                                    text: `BSSID: ${modelData.bssid}` + (modelData.band ? ` · ${modelData.band}` : "") + ` · ${modelData.securityLabel}`
+                                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                                    color: Appearance.colors.colSubtext
+                                                    elide: Text.ElideRight
+                                                }
 
                                                 RowLayout {
                                                     Layout.fillWidth: true
-                                                    spacing: 12 * Appearance.effectiveScale
+                                                    spacing: 8 * Appearance.effectiveScale
 
-                                                    StyledText {
-                                                        text: `BSSID: ${modelData.bssid}`
-                                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                                        color: Appearance.colors.colSubtext
+                                                    RippleButton {
+                                                        buttonText: "Advanced"
+                                                        implicitWidth: 88 * Appearance.effectiveScale
+                                                        implicitHeight: 36 * Appearance.effectiveScale
+                                                        buttonRadius: 18 * Appearance.effectiveScale
+                                                        colBackground: Appearance.colors.colLayer1
+                                                        onClicked: Network.openAdvancedSettings()
                                                     }
 
                                                     Item { Layout.fillWidth: true }
 
                                                     RippleButton {
                                                         buttonText: "Forget"
-                                                        implicitWidth: 80 * Appearance.effectiveScale
+                                                        implicitWidth: 76 * Appearance.effectiveScale
                                                         implicitHeight: 36 * Appearance.effectiveScale
                                                         buttonRadius: 18 * Appearance.effectiveScale
                                                         colBackground: Appearance.m3colors.m3error
@@ -329,16 +310,19 @@ import Quickshell
 
                                                     RippleButton {
                                                         buttonText: "Edit"
-                                                        implicitWidth: 70 * Appearance.effectiveScale
+                                                        implicitWidth: 66 * Appearance.effectiveScale
                                                         implicitHeight: 36 * Appearance.effectiveScale
                                                         buttonRadius: 18 * Appearance.effectiveScale
                                                         colBackground: Appearance.colors.colLayer1
-                                                        onClicked: modelData.askingPassword = true
+                                                        onClicked: {
+                                                            modelData.askingPassword = true;
+                                                            Qt.callLater(() => mainAuthForm.focusPrimary());
+                                                        }
                                                     }
 
                                                     RippleButton {
                                                         buttonText: "Pin"
-                                                        implicitWidth: 60 * Appearance.effectiveScale
+                                                        implicitWidth: 56 * Appearance.effectiveScale
                                                         implicitHeight: 36 * Appearance.effectiveScale
                                                         buttonRadius: 18 * Appearance.effectiveScale
                                                         colBackground: modelData.priority > 0 ? Appearance.colors.colPrimary : Appearance.colors.colLayer1

@@ -47,6 +47,30 @@ Singleton {
         });
     }
     property string wifiStatus: "disconnected"
+    property bool captivePortal: false
+    property string lastError: ""
+    property string lastErrorSsid: ""
+    property string _pendingConnectSsid: ""
+    property string _stderrBuffer: ""
+
+    property var pendingAddNetwork: null
+
+    signal connectionFailed(string ssid, string reason)
+    signal openAddNetworkRequested(string ssid, string securityType)
+
+    function requestAddNetworkDialog(ssid = "", securityType = "psk") {
+        pendingAddNetwork = { ssid: ssid, securityType: securityType };
+        openAddNetworkRequested(ssid, securityType);
+    }
+
+    function clearError() {
+        lastError = "";
+        lastErrorSsid = "";
+    }
+
+    function openCaptivePortal() {
+        captivePortalProc.exec(["sh", "-c", "$HOME/.config/hypr/scripts/captive-portal-detector.sh open"]);
+    }
 
     property string networkName: ""
     property int networkStrength: 0
@@ -85,9 +109,16 @@ Singleton {
     }
 
     function connectToWifiNetwork(accessPoint) {
+        clearError();
         accessPoint.askingPassword = false;
         root.wifiConnectTarget = accessPoint;
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid]);
+        root._pendingConnectSsid = accessPoint.ssid;
+        root._stderrBuffer = "";
+        if (accessPoint.isSaved) {
+            connectProc.exec(["nmcli", "connection", "up", "id", accessPoint.ssid]);
+        } else {
+            connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid]);
+        }
     }
 
     function disconnectWifiNetwork() {
@@ -120,16 +151,117 @@ Singleton {
         autoConnectProc.exec(["nmcli", "connection", "modify", "id", ssid, "connection.autoconnect-priority", priority.toString()]);
     }
 
-    function connectWithPassword(ssid, password, hidden = false, autoconnect = true) {
-        const cmd = ["nmcli", "dev", "wifi", "connect", ssid, "password", password];
-        if (hidden) cmd.push("hidden", "yes");
-        // nmcli dev wifi connect doesn't have a direct autoconnect flag, 
-        // but we can modify the connection immediately after.
-        connectProc.exec(cmd);
-        if (!autoconnect) {
-            // We'll need a way to target the connection after it's created if we want to disable autoconnect immediately.
-            // But usually devs want autoconnect: true.
+    function connectWithPassword(ssid, password, hidden = false, autoconnect = true, securityType = "psk") {
+        clearError();
+        root._pendingConnectSsid = ssid;
+        root._stderrBuffer = "";
+        const ac = autoconnect ? "yes" : "no";
+        const isOpenNet = (securityType === "open" || securityType === "owe") || (!password && securityType !== "psk" && securityType !== "wep");
+
+        if (isOpenNet) {
+            if (hidden) {
+                const addArgs = [
+                    "connection", "add", "type", "wifi", "ifname", "*",
+                    "con-name", ssid, "ssid", ssid,
+                    "wifi.hidden", "yes",
+                    "connection.autoconnect", ac
+                ];
+                if (securityType === "owe") {
+                    addArgs.push("wifi-sec.key-mgmt", "owe");
+                }
+                connectProc.exec([
+                    "sh", "-c",
+                    'ssid="$1"; shift; nmcli connection delete id "$ssid" >/dev/null 2>&1 || true; nmcli "$@" && nmcli connection up id "$ssid"',
+                    "sh", ssid
+                ].concat(addArgs));
+            } else {
+                connectProc.exec([
+                    "sh", "-c",
+                    'ssid="$1"; ac="$2"; nmcli dev wifi connect "$ssid" && nmcli connection modify id "$ssid" connection.autoconnect "$ac"',
+                    "sh", ssid, ac
+                ]);
+            }
+            return;
         }
+
+        const cmdArgs = ["dev", "wifi", "connect", ssid, "password", password];
+        if (securityType === "wep") {
+            cmdArgs.push("wep-key-type", "key");
+        }
+        if (hidden) {
+            cmdArgs.push("hidden", "yes");
+        }
+        const secFlag = (securityType === "wep")
+            ? "802-11-wireless-security.wep-key-flags"
+            : "802-11-wireless-security.psk-flags";
+
+        connectProc.exec([
+            "sh", "-c",
+            'ssid="$1"; ac="$2"; flag="$3"; shift 3; nmcli "$@" && nmcli connection modify id "$ssid" connection.autoconnect "$ac" "$flag" 0',
+            "sh", ssid, ac, secFlag
+        ].concat(cmdArgs));
+    }
+
+    function connectEnterprise(config) {
+        if (!config || !config.ssid) return;
+        clearError();
+        const ssid = config.ssid;
+        root._pendingConnectSsid = ssid;
+        root._stderrBuffer = "";
+
+        const eap = (config.eap || "peap").toLowerCase();
+        const ac = (config.autoconnect !== false) ? "yes" : "no";
+
+        const args = [
+            "connection", "add", "type", "wifi", "ifname", "*",
+            "con-name", ssid, "ssid", ssid,
+            "connection.autoconnect", ac,
+            "wifi-sec.key-mgmt", "wpa-eap",
+            "802-1x.eap", eap,
+            "802-1x.password-flags", "0"
+        ];
+
+        if (config.hidden) {
+            args.push("wifi.hidden", "yes");
+        }
+        if (config.identity) {
+            args.push("802-1x.identity", config.identity);
+        }
+        if (config.anonymousIdentity) {
+            args.push("802-1x.anonymous-identity", config.anonymousIdentity);
+        }
+        if (eap === "peap" || eap === "ttls") {
+            const p2 = (config.phase2Auth || (eap === "ttls" ? "pap" : "mschapv2")).toLowerCase();
+            args.push("802-1x.phase2-auth", p2);
+        }
+        if (config.password && eap !== "tls") {
+            args.push("802-1x.password", config.password);
+        }
+        if (eap === "tls") {
+            if (config.clientCertPath) args.push("802-1x.client-cert", config.clientCertPath);
+            if (config.privateKeyPath) args.push("802-1x.private-key", config.privateKeyPath);
+            if (config.password) {
+                args.push("802-1x.private-key-password", config.password);
+                args.push("802-1x.private-key-password-flags", "0");
+            }
+        }
+        if (config.caCertPath) {
+            args.push("802-1x.ca-cert", config.caCertPath);
+            args.push("802-1x.system-ca-certs", "no");
+        } else if (config.useSystemCaCerts) {
+            args.push("802-1x.system-ca-certs", "yes");
+        } else {
+            args.push("802-1x.system-ca-certs", "no");
+        }
+        if (config.domainSuffixMatch) {
+            args.push("802-1x.domain-suffix-match", config.domainSuffixMatch);
+        }
+
+        connectProc.exec([
+            "sh", "-c",
+            'ssid="$1"; shift; nmcli connection delete id "$ssid" >/dev/null 2>&1 || true; nmcli "$@" && nmcli connection up id "$ssid"',
+            "sh", ssid
+        ].concat(args));
     }
 
     function openAdvancedSettings() {
@@ -137,8 +269,12 @@ Singleton {
     }
 
     function getSavedPassword(ssid) {
-        // Use pkexec to force polkit authentication for viewing sensitive data
-        passwordRecoveryProc.exec(["pkexec", "nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", ssid]);
+        // Use pkexec to force polkit authentication for viewing sensitive data (PSK or 802.1X)
+        passwordRecoveryProc.exec([
+            "sh", "-c",
+            'pkexec nmcli -s -g 802-11-wireless-security.psk,802-1x.password connection show "$1" | awk "NF {print; exit}"',
+            "sh", ssid
+        ]);
     }
 
     function toggleWiredConnection(uuid, active) {
@@ -180,6 +316,8 @@ Singleton {
 
     Process { id: enableWifiProc }
 
+    Process { id: captivePortalProc }
+
     Process {
         id: connectProc
         environment: ({ LANG: "C", LC_ALL: "C" })
@@ -188,16 +326,42 @@ Singleton {
         }
         stderr: SplitParser {
             onRead: line => {
-                if (line.includes("Secrets were required") && root.wifiConnectTarget) {
+                const trimmed = line.trim();
+                if (trimmed.length > 0) {
+                    root._stderrBuffer += (root._stderrBuffer ? " " : "") + trimmed;
+                }
+                if (trimmed.includes("Secrets were required") && root.wifiConnectTarget) {
                     root.wifiConnectTarget.askingPassword = true;
                 }
             }
         }
         onExited: (exitCode, exitStatus) => {
+            const targetSsid = root.wifiConnectTarget ? root.wifiConnectTarget.ssid : root._pendingConnectSsid;
+            if (exitCode !== 0) {
+                let reason = "Connection failed";
+                const err = root._stderrBuffer;
+                if (err.includes("Secrets were required") || err.includes("No secrets")) {
+                    reason = "Authentication failed or wrong credentials";
+                } else if (err.includes("No network with SSID")) {
+                    reason = "Network not found";
+                } else if (err.toLowerCase().includes("timeout")) {
+                    reason = "Connection timed out";
+                } else if (err.length > 0) {
+                    reason = err.replace(/^Error:\s*/i, "");
+                }
+                root.lastError = reason;
+                root.lastErrorSsid = targetSsid;
+                root.connectionFailed(targetSsid, reason);
+            } else {
+                root.clearError();
+            }
+
             if (root.wifiConnectTarget) {
                 root.wifiConnectTarget.askingPassword = (exitCode !== 0 && exitCode !== 10);
             }
             root.wifiConnectTarget = null;
+            root._pendingConnectSsid = "";
+            root.update();
         }
     }
 
@@ -398,6 +562,7 @@ Singleton {
             const connectivity = lines.pop();
             let hasEthernet = false;
             let hasWifi = false;
+            let isPortal = false;
             let status = "disconnected";
             lines.forEach(line => {
                 if (line.includes("ethernet") && line.includes("connected"))
@@ -407,7 +572,10 @@ Singleton {
                     else if (line.includes("connected")) {
                         hasWifi = true;
                         status = "connected";
-                        if (connectivity === "limited") {
+                        if (connectivity === "portal") {
+                            isPortal = true;
+                            status = "portal";
+                        } else if (connectivity === "limited") {
                             hasWifi = false;
                             status = "limited";
                         }
@@ -417,6 +585,7 @@ Singleton {
                 }
             });
             root.wifiStatus = status;
+            root.captivePortal = isPortal;
             root.ethernet = hasEthernet;
             root.wifi = hasWifi;
         }

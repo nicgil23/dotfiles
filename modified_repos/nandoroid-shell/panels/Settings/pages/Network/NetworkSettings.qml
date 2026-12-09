@@ -17,9 +17,24 @@ Item {
 
     property string currentView: "main" // "main", "saved", or "wired"
 
+    function consumePendingAddNetwork() {
+        if (Network.pendingAddNetwork) {
+            const req = Network.pendingAddNetwork;
+            Network.pendingAddNetwork = null;
+            root.currentView = "main";
+            Qt.callLater(() => addNetworkDialog.openWith(req.ssid, req.securityType));
+        }
+    }
+
+    Component.onCompleted: consumePendingAddNetwork()
+
     onVisibleChanged: {
-        if (visible) Network.update()
-        else root.currentView = "main"
+        if (visible) {
+            Network.update();
+            consumePendingAddNetwork();
+        } else {
+            root.currentView = "main";
+        }
     }
     
     // Reset scroll when changing views
@@ -228,5 +243,12 @@ Item {
 
     NetworkAddDialog {
         id: addNetworkDialog
+    }
+
+    Connections {
+        target: Network
+        function onOpenAddNetworkRequested(ssid, securityType) {
+            root.consumePendingAddNetwork();
+        }
     }
 }

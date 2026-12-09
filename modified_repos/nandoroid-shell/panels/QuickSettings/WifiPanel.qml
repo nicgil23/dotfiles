@@ -151,12 +151,12 @@ Rectangle {
                             onClicked: {
                                 if (delegateRoot.modelData.active) {
                                     Network.disconnectWifiNetwork();
-                                } else if (delegateRoot.modelData.isSaved) {
+                                } else if (delegateRoot.modelData.isSaved || delegateRoot.modelData.isOpen) {
                                     Network.connectToWifiNetwork(delegateRoot.modelData);
                                 } else {
                                     delegateRoot.modelData.askingPassword = !delegateRoot.modelData.askingPassword;
-                                    if (delegateRoot.modelData.askingPassword && delegateRoot.modelData.isSecure) {
-                                        passwordInput.forceActiveFocus();
+                                    if (delegateRoot.modelData.askingPassword) {
+                                        quickAuthForm.focusPrimary();
                                     }
                                 }
                             }
@@ -208,15 +208,43 @@ Rectangle {
                                         Layout.fillWidth: true
                                     }
                                     StyledText {
-                                        text: delegateRoot.modelData.active ? "Connected" : (delegateRoot.modelData.isSaved ? "Saved" : (delegateRoot.modelData.isSecure ? "Secured" : "Open"))
+                                        text: {
+                                            const m = delegateRoot.modelData;
+                                            if (m.active && Network.captivePortal) return "Sign in required";
+                                            if (m.active) return "Connected · " + m.securityLabel;
+                                            if (m.isSaved) return "Saved · " + m.securityLabel;
+                                            return m.band ? (m.securityLabel + " · " + m.band) : m.securityLabel;
+                                        }
                                         font.pixelSize: Appearance.font.pixelSize.smaller
-                                        color: Appearance.colors.colSubtext
+                                        color: (delegateRoot.modelData.active && Network.captivePortal)
+                                            ? Appearance.colors.colPrimary
+                                            : Appearance.colors.colSubtext
                                         Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                RippleButton {
+                                    visible: delegateRoot.modelData.active && Network.captivePortal
+                                    implicitWidth: signInLabel.implicitWidth + 16 * Appearance.effectiveScale
+                                    implicitHeight: 28 * Appearance.effectiveScale
+                                    buttonRadius: 14 * Appearance.effectiveScale
+                                    colBackground: Appearance.colors.colPrimary
+                                    colBackgroundHover: Qt.darker(Appearance.colors.colPrimary, 1.1)
+                                    onClicked: Network.openCaptivePortal()
+
+                                    StyledText {
+                                        id: signInLabel
+                                        anchors.centerIn: parent
+                                        text: "Sign in"
+                                        font.pixelSize: Appearance.font.pixelSize.smaller
+                                        font.weight: Font.Medium
+                                        color: Appearance.colors.colOnPrimary
                                     }
                                 }
 
                                 MaterialSymbol {
-                                    visible: delegateRoot.modelData.active
+                                    visible: delegateRoot.modelData.active && !Network.captivePortal
                                     text: "check"
                                     iconSize: 20 * Appearance.effectiveScale
                                     color: Appearance.colors.colPrimary
@@ -224,17 +252,17 @@ Rectangle {
 
                                 MaterialSymbol {
                                     visible: delegateRoot.modelData.isSecure && !delegateRoot.modelData.active
-                                    text: "lock"
+                                    text: delegateRoot.modelData.isEnterprise ? "verified_user" : "lock"
                                     iconSize: 18 * Appearance.effectiveScale
                                     color: Appearance.colors.colSubtext
                                 }
                             }
                         }
 
-                        // Password entry / Connect area
+                        // Authentication entry area (PSK / WEP / Enterprise)
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: delegateRoot.modelData.askingPassword ? 56 * Appearance.effectiveScale : 0
+                            Layout.preferredHeight: delegateRoot.modelData.askingPassword ? (quickAuthForm.implicitHeight + 22 * Appearance.effectiveScale) : 0
 
                             visible: Layout.preferredHeight > 0
                             clip: true
@@ -254,92 +282,28 @@ Rectangle {
                                 z: 0
                             }
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12 * Appearance.effectiveScale
-                                anchors.rightMargin: 12 * Appearance.effectiveScale
-                                anchors.topMargin: 8 * Appearance.effectiveScale
-                                anchors.bottomMargin: 8 * Appearance.effectiveScale
-                                spacing: 8 * Appearance.effectiveScale
+                            WifiAuthForm {
+                                id: quickAuthForm
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 10 * Appearance.effectiveScale
+                                compact: true
+                                showAutoconnect: false
+                                showConnectButton: true
+                                showMoreOptions: true
+                                ssid: delegateRoot.modelData.ssid
+                                securityType: delegateRoot.modelData.securityType
 
-
-                                // Password Input Field
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 40 * Appearance.effectiveScale
-                                    radius: 20 * Appearance.effectiveScale
-                                    visible: delegateRoot.modelData.isSecure
-                                    color: Appearance.colors.colLayer1
-                                    border.color: passwordInput.input.activeFocus ? Appearance.colors.colPrimary : "transparent"
-                                    border.width: Math.max(1, 1 * Appearance.effectiveScale)
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12 * Appearance.effectiveScale
-                                        anchors.rightMargin: 4 * Appearance.effectiveScale
-                                        spacing: 8 * Appearance.effectiveScale
-
-                                        StyledTextInput {
-                                            id: passwordInput
-                                            Layout.fillWidth: true
-                                            Layout.fillHeight: true
-                                            inputRadius: 0
-                                            backgroundColor: "transparent"
-                                            borderInactiveWidth: 0
-                                            showActiveBorder: false
-                                            leftMargin: 0
-                                            rightMargin: 0
-                                            font.pixelSize: Appearance.font.pixelSize.small
-                                            echoMode: showPasswordBtn.revealed ? TextInput.Normal : TextInput.Password
-                                            selectByMouse: true
-                                            placeholder: "Enter password..."
-                                            
-                                            onAccepted: {
-                                                Network.connectWithPassword(delegateRoot.modelData.ssid, text);
-                                                delegateRoot.modelData.askingPassword = false;
-                                            }
-                                        }
-
-                                        RippleButton {
-                                            id: showPasswordBtn
-                                            property bool revealed: false
-                                            implicitWidth: 32 * Appearance.effectiveScale
-                                            implicitHeight: 32 * Appearance.effectiveScale
-                                            buttonRadius: 16 * Appearance.effectiveScale
-                                            colBackground: "transparent"
-                                            onClicked: revealed = !revealed
-                                            MaterialSymbol {
-                                                anchors.centerIn: parent
-                                                text: showPasswordBtn.revealed ? "visibility" : "visibility_off"
-                                                iconSize: 18 * Appearance.effectiveScale
-                                                color: showPasswordBtn.revealed ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
-                                            }
-                                        }
-                                    }
+                                onSubmitted: {
+                                    delegateRoot.modelData.askingPassword = false;
                                 }
-
-                                // Connect Button
-                                RippleButton {
-                                    implicitWidth: 80 * Appearance.effectiveScale
-                                    implicitHeight: 40 * Appearance.effectiveScale
-                                    buttonRadius: 20 * Appearance.effectiveScale
-                                    colBackground: Appearance.colors.colPrimary
-                                    colBackgroundHover: Qt.darker(Appearance.colors.colPrimary, 1.1)
-                                    onClicked: {
-                                        if (delegateRoot.modelData.isSecure) {
-                                            Network.connectWithPassword(delegateRoot.modelData.ssid, passwordInput.text);
-                                        } else {
-                                            Network.connectToWifiNetwork(delegateRoot.modelData);
-                                        }
-                                        delegateRoot.modelData.askingPassword = false;
-                                    }
-                                    StyledText {
-                                        anchors.centerIn: parent
-                                        text: "Connect"
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        font.weight: Font.Medium
-                                        color: Appearance.colors.colOnPrimary
-                                    }
+                                onMoreOptionsClicked: {
+                                    delegateRoot.modelData.askingPassword = false;
+                                    GlobalStates.settingsPageIndex = 0;
+                                    GlobalStates.activateSettings();
+                                    Network.requestAddNetworkDialog(delegateRoot.modelData.ssid, delegateRoot.modelData.securityType);
+                                    root.dismiss();
                                 }
                             }
                         }
