@@ -11,6 +11,7 @@ import "../core"
  */
 Singleton {
     id: root
+    property date now: new Date()
     property string currentTime: ""
     property string currentDate: ""
     property string uptime: "0m"
@@ -31,6 +32,7 @@ Singleton {
         triggeredOnStart: true
         onTriggered: {
             const now = new Date()
+            root.now = now
             const h = now.getHours()
             const m = now.getMinutes()
             const s = now.getSeconds()

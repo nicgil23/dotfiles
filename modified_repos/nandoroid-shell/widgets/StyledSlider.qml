@@ -22,11 +22,11 @@ Slider {
     enum Configuration {
         Wavy = 4,
         X0 = 3,
-        XS = 12,
-        S = 18,
-        M = 30,
-        L = 42,
-        XL = 72
+        XS = 16,
+        S = 24,
+        M = 40,
+        L = 56,
+        XL = 96
     }
 
     property var configuration: StyledSlider.Configuration.S
@@ -38,18 +38,19 @@ Slider {
     property color handleColor: Appearance.m3colors.m3primary // Adapted
     property color dotColor: Appearance.m3colors.m3onSecondaryContainer // Adapted
     property color dotColorHighlighted: Appearance.m3colors.m3onPrimary // Adapted
-    property real unsharpenRadius: 4 * Appearance.effectiveScale
+    property real unsharpenRadius: 2 * Appearance.effectiveScale
     
     property real trackWidth: configuration * Appearance.effectiveScale
-    property real trackRadius: trackWidth >= StyledSlider.Configuration.XL * Appearance.effectiveScale ? 24 * Appearance.effectiveScale
+    property real trackRadius: trackWidth >= StyledSlider.Configuration.XL * Appearance.effectiveScale ? 28 * Appearance.effectiveScale
         : trackWidth >= StyledSlider.Configuration.L * Appearance.effectiveScale ? 16 * Appearance.effectiveScale
         : trackWidth >= StyledSlider.Configuration.M * Appearance.effectiveScale ? 12 * Appearance.effectiveScale
-        : trackWidth >= StyledSlider.Configuration.S * Appearance.effectiveScale ? 8 * Appearance.effectiveScale
-        : height / 2
-    property real handleHeight: (configuration === StyledSlider.Configuration.Wavy) ? 24 * Appearance.effectiveScale : (configuration === StyledSlider.Configuration.X0) ? 14 * Appearance.effectiveScale : Math.max(33 * Appearance.effectiveScale, trackWidth + (9 * Appearance.effectiveScale))
+        : 8 * Appearance.effectiveScale
+    property real handleHeight: (configuration === StyledSlider.Configuration.Wavy) ? 24 * Appearance.effectiveScale : (configuration === StyledSlider.Configuration.X0) ? 14 * Appearance.effectiveScale : Math.max(44 * Appearance.effectiveScale, trackWidth + (12 * Appearance.effectiveScale))
     property real handleWidth: handleDefaultWidth
     property real handleMargins: 4 * Appearance.effectiveScale
     property real trackDotSize: 3 * Appearance.effectiveScale
+    property real insetIconSize: configuration >= StyledSlider.Configuration.XL ? 32 * Appearance.effectiveScale : 24 * Appearance.effectiveScale
+    property bool showTrailingDot: true
     property bool usePercentTooltip: true
     property string tooltipContent: usePercentTooltip ? `${Math.round(((value - from) / (to - from)) * 100)}%` : `${Math.round(value)}`
     property bool wavy: configuration === StyledSlider.Configuration.Wavy // If true, the progress bar will have a wavy fill effect
@@ -207,6 +208,21 @@ Slider {
                 anchors.verticalCenter: parent?.verticalCenter
             }
         }
+
+        // M3 Trailing Dot
+        Rectangle {
+            anchors.verticalCenter: background.verticalCenter
+            x: root.leftPadding + root.effectiveDraggingWidth - (width / 2)
+            width: (root.showTrailingDot && root.trackWidth >= StyledSlider.Configuration.S * Appearance.effectiveScale) ? root.trackDotSize : 0
+            height: width
+            radius: width / 2
+            color: root.visualPosition > 0.98 ? root.dotColorHighlighted : root.dotColor
+            visible: width > 0
+            
+            Behavior on color {
+                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            }
+        }
     }
 
     handle: Rectangle {
@@ -219,12 +235,40 @@ Slider {
         radius: Appearance.rounding.full
         color: root.handleColor
 
-        StyledToolTip {
-            extraVisibleCondition: root.pressed
-            text: root.tooltipContent
-            font {
-                family: Appearance.font.family.numbers
-                variableAxes: Appearance.font.variableAxes.numbers
+        Item {
+            id: valueIndicator
+            implicitWidth: tooltipText.implicitWidth + (32 * Appearance.effectiveScale) // x padding 16 * 2
+            implicitHeight: tooltipText.implicitHeight + (24 * Appearance.effectiveScale) // y padding 12 * 2
+            
+            // Constrain X so the tooltip never overflows the slider's left/right boundaries
+            x: Math.max(-handle.x, Math.min(root.width - handle.x - width, (parent.width - width) / 2))
+            
+            anchors.bottom: parent.top
+            anchors.bottomMargin: 4 * Appearance.effectiveScale
+            
+            scale: root.pressed ? 1.0 : 0.0
+            opacity: root.pressed ? 1.0 : 0.0
+            transformOrigin: Item.Bottom
+
+            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Appearance.colors.colTooltip
+            }
+            
+            StyledText {
+                id: tooltipText
+                anchors.centerIn: parent
+                text: root.tooltipContent
+                font {
+                    family: Appearance.font.family.numbers
+                    variableAxes: Appearance.font.variableAxes.numbers
+                    pixelSize: Appearance.font.pixelSize.normal
+                }
+                color: Appearance.colors.colOnTooltip
             }
         }
     }

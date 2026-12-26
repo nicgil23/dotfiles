@@ -37,6 +37,9 @@ import "panels/WallpaperPicker"
 import "panels/Background"
 import "panels/NotificationPopup"
 import "panels/OSD"
+import "panels/Alarm"
+import "panels/Snackbar"
+import "panels/Dialog"
 import "panels/Lock"
 import "panels/Session"
 import "panels/Launcher"
@@ -162,6 +165,10 @@ ShellRoot {
     // ── Phase 7: OSD ──
     OSD {}
 
+    // ── Phase 7.5: Alarm & Snackbar ──
+    AlarmPanel {}
+    SnackbarPanel {}
+
     // ── Phase 8: Session Menu ──
     Loader {
         active: root._unloadInactive ? GlobalStates.sessionOpen : true
@@ -205,6 +212,7 @@ ShellRoot {
     }
 
     // ── Phase 13: Date / Time Pickers (Polkit handled by polkit-kde-authentication-agent-1) ──
+    DialogPanel {}
     DatePickerPanel {}
     TimePickerPanel {}
 

@@ -28,6 +28,7 @@ SegmentedWrapper {
     property color colInactive: Appearance.m3colors.m3surfaceContainerHigh
     property color colActiveText: Appearance.m3colors.m3onPrimary
     property color colInactiveText: Appearance.m3colors.m3onSurface
+    property color colBackgroundHover: Appearance.colors.colLayer1Hover
 
     signal clicked()
     
@@ -36,6 +37,10 @@ SegmentedWrapper {
     
     implicitWidth: contentRow.implicitWidth + leftPadding + rightPadding
     implicitHeight: 40 * Appearance.effectiveScale
+
+    // Opt out of SegmentedWrapper's uniform card minHeight.
+    // This is a compact button, not a full Settings card.
+    minHeight: 0
 
     M3IconButton {
         id: button
@@ -53,7 +58,7 @@ SegmentedWrapper {
         // Color logic
         toggled: root.active
         colBackground: root.colInactive
-        colBackgroundHover: Appearance.colors.colLayer1Hover
+        colBackgroundHover: root.colBackgroundHover
         colBackgroundToggled: root.colActive
         colBackgroundToggledHover: root.colActive
         
@@ -91,7 +96,7 @@ SegmentedWrapper {
                     visible: root.buttonText !== ""
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.buttonText
-                    font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                    font.pixelSize: Appearance.font.pixelSize.smaller
                     font.weight: Font.Medium
                     color: root.active ? root.colActiveText : root.colInactiveText
                 }

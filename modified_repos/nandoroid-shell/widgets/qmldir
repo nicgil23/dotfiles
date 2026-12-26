@@ -67,4 +67,10 @@ DatePicker DatePicker.qml
 TimePicker TimePicker.qml
 StyledTextInput StyledTextInput.qml
 WifiAuthForm WifiAuthForm.qml
+FloatingActionButton FloatingActionButton.qml
+GappedCircularProgress GappedCircularProgress.qml
+StyledTabBar StyledTabBar.qml
+DialogCheatsheet DialogCheatsheet.qml
+NetworkIcon NetworkIcon.qml
+StyledIndeterminateProgressBar StyledIndeterminateProgressBar.qml
 

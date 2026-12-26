@@ -9,7 +9,7 @@ import Qt.labs.folderlistmodel
 import "../core"
 import "../core/functions" as Functions
 import "../services"
-import Qt5Compat.GraphicalEffects
+
 
 /**
  * DesktopContextMenu.qml
@@ -64,10 +64,10 @@ PanelWindow {
     FolderListModel {
         id: wallpaperFolder
         folder: {
-            const wallPath = Config.options?.appearance?.background?.wallpaperPath ?? ""
+            const wallPath = Functions.FileUtils.trimFileProtocol(Config.options?.appearance?.background?.wallpaperPath ?? "")
             if (!wallPath || wallPath.length === 0) return ""
             const lastSlash = wallPath.lastIndexOf("/")
-            return "file://" + wallPath.substring(0, lastSlash)
+            return lastSlash > 0 ? "file://" + wallPath.substring(0, lastSlash) : ""
         }
         showDirs: false
         nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]
@@ -97,68 +97,6 @@ PanelWindow {
     }
 
     Rectangle {
-        id: carouselContainer
-        visible: root.activeConfigObject === null && opacity > 0
-        
-        // Dynamically position above or below based on available space
-        property real preferredY: root.targetY - height - 8 * Appearance.effectiveScale
-        y: preferredY < 10 * Appearance.effectiveScale 
-            ? root.targetY + menuContainer.height + 8 * Appearance.effectiveScale
-            : preferredY
-        
-        // Align horizontally with menuContainer, centering if carousel is wider, but keep on screen
-        property real preferredX: root.targetX - (implicitWidth - menuContainer.width) / 2
-        x: Math.max(10 * Appearance.effectiveScale, Math.min(preferredX, root.screen.width - implicitWidth - 10 * Appearance.effectiveScale))
-            
-        implicitWidth: 348 * Appearance.effectiveScale
-        implicitHeight: 160 * Appearance.effectiveScale
-        radius: Appearance.rounding.extraLarge
-        color: Appearance.colors.colLayer0
-        border.color: Appearance.colors.colOutlineVariant
-        border.width: Math.max(1, 1 * Appearance.effectiveScale)
-        
-        opacity: (root.visible && !root.isClosing) ? 0.98 : 0
-        scale: (root.visible && !root.isClosing) ? 1 : 0.95
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.currentAnimDuration
-                easing.bezierCurve: root.currentAnimEasing
-            }
-        }
-        
-        Behavior on scale {
-            NumberAnimation {
-                duration: root.currentAnimDuration
-                easing.bezierCurve: root.currentAnimEasing
-            }
-        }
-        
-        // Prevent clicks on the menu from closing it
-        MouseArea {
-            anchors.fill: parent
-            onPressed: (mouse) => mouse.accepted = true
-        }
-
-        Carousel {
-            id: wallpaperCarousel
-            anchors.fill: parent
-            anchors.margins: 10 * Appearance.effectiveScale
-            model: root.carouselModel
-            isOpen: root.visible
-            showFooter: true
-            onWallpaperSelected: (path) => {
-                root._pendingWallpaper = path
-                root.close()
-            }
-            onOpenMoreWallpapers: {
-                GlobalStates.wallpaperSelectorOpen = true
-                root.close()
-            }
-        }
-    }
-
-    Rectangle {
         id: menuContainer
         x: root.targetX
         y: root.targetY
@@ -168,9 +106,7 @@ PanelWindow {
         implicitHeight: menuLayout.implicitHeight + (12 * Appearance.effectiveScale)
         
         radius: Appearance.rounding.normal
-        color: Appearance.colors.colLayer0
-        border.color: Appearance.colors.colOutlineVariant
-        border.width: Math.max(1, 1 * Appearance.effectiveScale)
+        color: "transparent"
         
         // Glassmorphism effect
         opacity: (root.visible && !root.isClosing) ? 0.98 : 0
@@ -201,12 +137,40 @@ PanelWindow {
             id: menuLayout
             anchors.fill: parent
             anchors.margins: 6 * Appearance.effectiveScale
-            spacing: 2 * Appearance.effectiveScale
+            spacing: 4 * Appearance.effectiveScale
+
+            // --- Wallpaper carousel (same card as menu, ala upstream end4) ---
+            Rectangle {
+                id: carouselWrapper
+                visible: root.activeConfigObject === null && !(Config.options?.appearance?.background?.liveWallpaperPath ?? "")
+                Layout.fillWidth: true
+                Layout.preferredHeight: 160 * Appearance.effectiveScale
+                radius: Appearance.rounding.extraLarge
+                color: Appearance.colors.colLayer0
+                clip: true
+
+                Carousel {
+                    id: wallpaperCarousel
+                    anchors.fill: parent
+                    anchors.margins: 10 * Appearance.effectiveScale
+                    model: root.carouselModel
+                    isOpen: root.visible
+                    showFooter: true
+                    onWallpaperSelected: (path) => {
+                        root._pendingWallpaper = path
+                        root.close()
+                    }
+                    onOpenMoreWallpapers: {
+                        GlobalStates.wallpaperSelectorOpen = true
+                        root.close()
+                    }
+                }
+            }
 
             // --- Widget Specific Items ---
             MenuItem {
                 visible: root.activeConfigObject !== null && root.activeConfigObject.locked !== undefined
-                menuText: (root.activeConfigObject && root.activeConfigObject.locked) ? "Unlock " + root.activeWidgetName + " Position" : "Lock " + root.activeWidgetName + " Position"
+                menuText: (root.activeConfigObject && root.activeConfigObject.locked) ? I18nService.tr("Unlock %1 Position").replace("%1", I18nService.tr(root.activeWidgetName)) : I18nService.tr("Lock %1 Position").replace("%1", I18nService.tr(root.activeWidgetName))
                 menuIcon: (root.activeConfigObject && root.activeConfigObject.locked) ? "lock_open" : "lock"
                 onClicked: {
                     if (root.activeConfigObject) {
@@ -218,7 +182,7 @@ PanelWindow {
 
             MenuItem {
                 visible: root.activeConfigObject !== null && root.activeWidgetName !== ""
-                menuText: root.activeWidgetName + " Settings"
+                menuText: I18nService.tr("%1 Settings").replace("%1", I18nService.tr(root.activeWidgetName))
                 menuIcon: "settings" // Generic settings icon for widgets
                 onClicked: {
                     GlobalStates.settingsPageIndex = 5 // Widgets panel is index 5
@@ -233,7 +197,7 @@ PanelWindow {
             MenuItem {
                 id: widgetsRow
                 visible: root.activeConfigObject === null
-                menuText: "Widgets"
+                menuText: I18nService.tr("Widgets")
                 menuIcon: "widgets"
                 rightIcon: "chevron_right"
                 
@@ -265,7 +229,7 @@ PanelWindow {
             
             MenuItem {
                 visible: root.activeConfigObject === null
-                menuText: "Display settings"
+                menuText: I18nService.tr("Display settings")
                 menuIcon: "monitor"
                 
                 HoverHandler {
@@ -282,13 +246,13 @@ PanelWindow {
 
             MenuItem {
                 visible: root.activeConfigObject === null
-                menuText: "System Monitor & Performance"
+                menuText: I18nService.tr("System Monitor & Performance")
                 menuIcon: "monitoring"
-                
+
                 HoverHandler {
                     onHoveredChanged: if (hovered) root.openSubmenuComponent = null
                 }
-                
+
                 onClicked: {
                     GlobalStates.activateSystemMonitor()
                     root.close()
@@ -297,15 +261,15 @@ PanelWindow {
 
             MenuItem {
                 visible: root.activeConfigObject === null
-                menuText: "Style"
-                menuIcon: "format_paint"
+                menuText: I18nService.tr("Customize")
+                menuIcon: "palette"
                 
                 HoverHandler {
                     onHoveredChanged: if (hovered) root.openSubmenuComponent = null
                 }
                 
                 onClicked: {
-                    GlobalStates.settingsPageIndex = 4 // Wallpaper & Style
+                    GlobalStates.settingsPageIndex = 4 // Customize
                     SearchRegistry.currentSearch = ""
                     GlobalStates.activateSettings()
                     root.close()
@@ -320,26 +284,49 @@ PanelWindow {
     }
 
     // Helper component for menu items
-    component MenuItem : RippleButton {
+    component MenuItem : SegmentedWrapper {
         id: itemRoot
         property string menuText: ""
         property string menuIcon: ""
         property string rightIcon: ""
         
         Layout.fillWidth: true
-        Layout.preferredHeight: Appearance.sizes.contextMenuItemHeight
+        Layout.preferredHeight: Appearance.sizes.contextMenuItemHeight + (12 * Appearance.effectiveScale)
         
-        buttonRadius: Appearance.rounding.small
-        colBackground: "transparent"
+        // Expose implicitWidth so the parent layout can calculate dynamic width correctly
+        implicitWidth: contentButton.implicitWidth
         
-        // Define padding for the content
-        leftPadding: 12 * Appearance.effectiveScale
-        rightPadding: 12 * Appearance.effectiveScale
+        orientation: Qt.Vertical
+        maxRadius: Appearance.rounding.normal
+        smallRadius: Appearance.rounding.verysmall
         
-        // Explicitly calculate implicit width to ensure parent layout sizes correctly
-        implicitWidth: leftPadding + rightPadding + contentRow.implicitWidth
+        color: Appearance.colors.colLayer0
+        hasShadow: true
         
-        contentItem: RowLayout {
+        signal clicked()
+        
+        content: RippleButton {
+            id: contentButton
+            anchors.fill: parent
+            
+            buttonRadius: 0
+            topLeftRadius: itemRoot.rTopLeft
+            topRightRadius: itemRoot.rTopRight
+            bottomLeftRadius: itemRoot.rBottomLeft
+            bottomRightRadius: itemRoot.rBottomRight
+            
+            colBackground: "transparent"
+            
+            onClicked: itemRoot.clicked()
+            
+            // Define padding for the content
+            leftPadding: 12 * Appearance.effectiveScale
+            rightPadding: 12 * Appearance.effectiveScale
+            
+            // Explicitly calculate implicit width to ensure parent layout sizes correctly
+            implicitWidth: leftPadding + rightPadding + contentRow.implicitWidth
+            
+            contentItem: RowLayout {
             id: contentRow
             spacing: 12 * Appearance.effectiveScale
             
@@ -365,6 +352,7 @@ PanelWindow {
             }
         }
     }
+}
 
     Loader {
         id: submenuLoader
@@ -387,6 +375,16 @@ PanelWindow {
                 if (hovered) submenuCloseTimer.stop()
                 else submenuCloseTimer.restart()
             }
+        }
+
+        // Also block click-through on submenu background - only when submenu actually shown
+        MouseArea {
+            anchors.fill: parent
+            enabled: submenuLoader.item !== null && root.openSubmenuComponent !== null
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: (mouse) => mouse.accepted = true
+            // keep hover alive while over submenu chrome (behind ColumnLayout due to declaration order)
+            z: -1
         }
         
         onLoaded: {
@@ -414,9 +412,37 @@ PanelWindow {
         }
     }
 
+    // Hover bridge over 12px gap between menu and submenu - prevents flicker when crossing
+    Item {
+        id: submenuHoverBridge
+        visible: root.openSubmenuComponent !== null && root.visible && submenuLoader.active && submenuLoader.item
+        x: {
+            let w = submenuLoader.item ? submenuLoader.item.width : (348 * Appearance.effectiveScale);
+            let rightPos = menuContainer.x + menuContainer.width + 12 * Appearance.effectiveScale;
+            if (rightPos + w + 12 * Appearance.effectiveScale <= root.screen.width) {
+                return menuContainer.x + menuContainer.width;
+            } else {
+                return submenuLoader.x + w;
+            }
+        }
+        y: submenuLoader.y
+        width: 12 * Appearance.effectiveScale
+        height: submenuLoader.height
+        HoverHandler {
+            // Only stop timer when over gap, don't restart on exit (submenuLoader/widgetsRow handle restart)
+            onHoveredChanged: if (hovered) submenuCloseTimer.stop()
+        }
+        // Don't let clicks in the gap close the menu via background MouseArea
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: (mouse) => mouse.accepted = true
+        }
+    }
+
     Timer {
         id: submenuCloseTimer
-        interval: 150
+        interval: 220
         onTriggered: root.openSubmenuComponent = null
     }
 
@@ -452,6 +478,7 @@ PanelWindow {
         root.activeWidgetName = widgetName
         root.activeWidgetSearchKeyword = widgetSearchKeyword
         hideTimer.stop();
+        wallpaperCarousel.currentIndex = 0;
         
         // Ensure enter animation parameters
         root.currentAnimDuration = Appearance.animation.elementMoveEnter.duration;
@@ -460,14 +487,11 @@ PanelWindow {
         // Target calculation
         const screenWidth = root.screen.width;
         const screenHeight = root.screen.height;
-        const isWidget = configObject !== null;
-        const menuWidth = isWidget 
-            ? Math.max(Appearance.sizes.contextMenuWidth, menuLayout.implicitWidth + (12 * Appearance.effectiveScale))
-            : (348 * Appearance.effectiveScale);
+        const menuWidth = menuContainer.implicitWidth;
         const menuHeight = menuLayout.implicitHeight + (12 * Appearance.effectiveScale);
         
         // Constrain to screen
-        root.targetX = Math.max(10 * Appearance.effectiveScale, Math.min(root._mouseX, screenWidth - menuWidth - 10 * Appearance.effectiveScale));
+        root.targetX = Math.min(root._mouseX, screenWidth - menuWidth - 10 * Appearance.effectiveScale);
         if (root._mouseY + menuHeight > screenHeight - 10 * Appearance.effectiveScale) {
             root.targetY = root._mouseY - menuHeight;
         } else {

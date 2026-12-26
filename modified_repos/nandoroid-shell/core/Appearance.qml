@@ -282,6 +282,8 @@ Singleton {
         property color colOutlineVariant: m3colors.m3outlineVariant
         property color colScrim: Functions.ColorUtils.applyAlpha(m3colors.m3scrim, 0.5)
         property color colShadow: m3colors.m3shadow
+        property color colTooltip: m3colors.m3inverseSurface
+        property color colOnTooltip: m3colors.m3inverseOnSurface
         // Smart Status Bar (adaptive text color based on wallpaper lightness)
         property bool statusBarDarkText: false
 

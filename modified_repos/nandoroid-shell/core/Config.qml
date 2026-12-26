@@ -95,6 +95,7 @@ Singleton {
                 property string longDateFormat: "dd/MM/yyyy"
                 property string timeStyle: "24H" 
                 property string dateStyle: "DMY" 
+                property int firstDayOfWeek: 1
             }
 
             // --- Appearance ---
@@ -394,6 +395,7 @@ Singleton {
                 property string textColorMode: "adaptive" 
                 property bool useGradient: true
                 property int backgroundStyle: 0
+                property bool roundedCorners: true
                 property int backgroundCornerRadius: 20
                 property string islandStyle: "pill" 
                 property bool autoHide: false
@@ -551,7 +553,16 @@ Singleton {
                 property bool onboardingCompleted: false
                 property bool dndActive: false
                 property bool unloadInactivePanels: true
+                property int notificationMode: 0 // 0=Normal, 1=Silent, 2=DND
                 property list<var> monitoredDisks: [ { "path": "/", "alias": "System" } ]
+            }
+
+            // --- Sounds ---
+            property JsonObject sounds: JsonObject {
+                property string theme: "freedesktop"
+                property string notification: ""
+                property string alarm: ""
+                property string ringtone: ""
             }
 
             // --- Media ---

@@ -6,41 +6,51 @@ Singleton {
     id: root
 
     property double startTimestamp: Date.now()
-    property int duration: 1500
+    
+    property int focusTime: 1500 // 25 min default
+    property int breakTime: 300 // 5 min default
+    property bool autoContinue: true
+    property int rotations: 0
+
+    property int duration: mode === 0 ? focusTime : breakTime
     property int remainingTime: duration
     
     property bool active: false
-    
-    // 0: Classic (Clásico) - 25m work / 5m break
-    // 1: Extended (Extendido) - 50m work / 10m break
-    property int pomodoroType: 0
-    
-    // 0: Trabajo (Work), 1: Descanso (Break)
-    property int mode: 0 
-    
-    property int rotations: 0
-    property bool autoContinue: true
+    property int mode: 0 // 0: Focus, 1: Break
     
     readonly property bool isSessionRunning: active || (remainingTime < duration && remainingTime > 0)
     
     readonly property string timeString: {
-        const mins = Math.floor(remainingTime / 60);
+        const h = Math.floor(remainingTime / 3600);
+        const m = Math.floor((remainingTime % 3600) / 60);
         const secs = remainingTime % 60;
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
+        
+        if (h > 0) {
+            return `${h}:${m.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        } else if (m > 0) {
+            return `${m}:${secs.toString().padStart(2, '0')}`;
+        } else {
+            return `${secs}`;
+        }
     }
 
     readonly property string modeName: {
-        if (mode === 0) return "Trabajo";
-        return "Descanso";
+        switch (mode) {
+            case 0: return "Focus";
+            case 1: return "Break";
+            default: return "";
+        }
     }
 
     property double elapsedMs: 0
-    readonly property real progress: (duration > 0) ? Math.min(1.0, elapsedMs / (duration * 1000)) : 0
+    readonly property real progress: (duration > 0) ? Math.max(0.0, Math.min(1.0, remainingTime / duration)) : 0
 
     function start() { 
         if (remainingTime === duration) {
+            // New session, start fresh
             startTimestamp = Date.now();
         } else {
+            // Resume from pause
             startTimestamp = Date.now() - (duration - remainingTime) * 1000;
         }
         active = true; 
@@ -53,20 +63,10 @@ Singleton {
 
     function reset() {
         active = false;
-        if (pomodoroType === 0) { // Classic
-            duration = (mode === 0) ? 1500 : 300;
-        } else { // Extended
-            duration = (mode === 0) ? 3000 : 600;
-        }
+        duration = mode === 0 ? focusTime : breakTime;
         remainingTime = duration;
         startTimestamp = Date.now();
         elapsedMs = 0;
-    }
-
-    function setPomodoroType(type) {
-        pomodoroType = type;
-        active = false;
-        reset();
     }
 
     function setMode(newMode) {
@@ -75,22 +75,27 @@ Singleton {
         reset();
     }
 
+    // Comprehensive session completion logic
     function completeSession() {
+        // Prevent race condition: stop timer immediately
         active = false;
 
-        // Feedback (Sound)
+        // 1. Feedback (Sound)
         Audio.playSystemSound("message");
 
-        // Transition logic
-        if (mode === 0) {
-            mode = 1; // Trabajo -> Descanso
+        // 2. State update & Rotation logic
+        const wasFocus = (mode === 0);
+        if (wasFocus) {
+            mode = 1; // Go to break
         } else {
             rotations++;
-            mode = 0; // Descanso -> Trabajo
+            mode = 0; // Back to focus
         }
         
+        // 3. Reset (updates duration, remainingTime, startTimestamp)
         reset(); 
         
+        // 4. Auto-continue handling
         if (autoContinue) {
             active = true;
         }
@@ -98,7 +103,7 @@ Singleton {
 
     Timer {
         id: timer
-        interval: 1000
+        interval: 1000 // 1 tick per second optimization
         repeat: true
         running: root.active
         onTriggered: {

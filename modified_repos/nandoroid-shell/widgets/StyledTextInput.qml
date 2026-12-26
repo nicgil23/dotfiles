@@ -8,7 +8,7 @@ Item {
 
     property alias text: input.text
     property string placeholder: ""
-    property color placeholderColor: Appearance.colors.colSubtext
+    property color placeholderColor: Appearance.m3colors.m3onSurfaceVariant
     property alias font: input.font
     property alias color: input.color
     property alias echoMode: input.echoMode
@@ -25,9 +25,11 @@ Item {
     property color borderInactiveColor: "transparent"
     property real leftMargin: 16
     property real rightMargin: 16
+    property bool yieldArrows: false
 
     signal editingFinished()
     signal accepted()
+    signal arrowPressed(int key)
 
     implicitWidth: 200 * Appearance.effectiveScale
     implicitHeight: 48 * Appearance.effectiveScale
@@ -64,8 +66,19 @@ Item {
         selectedTextColor: Appearance.colors.colOnPrimaryContainer
         clip: true
 
+        HoverHandler {
+            cursorShape: Qt.IBeamCursor
+        }
+
         onEditingFinished: root.editingFinished()
         onAccepted: root.accepted()
+
+        Keys.onPressed: (event) => {
+            if (root.yieldArrows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
+                root.arrowPressed(event.key);
+                event.accepted = true;
+            }
+        }
 
         StyledText {
             anchors.fill: parent
@@ -73,12 +86,16 @@ Item {
             horizontalAlignment: input.horizontalAlignment
             text: root.placeholder
             color: root.placeholderColor
+            font: input.font
+            opacity: 0.6
             visible: input.text === "" && !input.activeFocus
         }
 
         onActiveFocusChanged: {
             if (activeFocus)
                 focusGuard.open()
+            else
+                focusGuard.close()
         }
     }
 
@@ -97,6 +114,7 @@ Item {
 
         MouseArea {
             anchors.fill: parent
+            cursorShape: Qt.IBeamCursor
             property int dragStart: -1
             onPressed: (event) => {
                 const pos = input.mapFromItem(focusGuard.contentItem, event.x, event.y)

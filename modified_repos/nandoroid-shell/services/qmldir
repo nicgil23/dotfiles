@@ -53,3 +53,7 @@ singleton VersionService VersionService.qml
 singleton DropzoneService DropzoneService.qml
 singleton ThumbnailService ThumbnailService.qml
 singleton GitHubService GitHubService.qml
+singleton DialogService DialogService.qml
+singleton ReminderService ReminderService.qml
+singleton AlarmService AlarmService.qml
+singleton SnackbarService SnackbarService.qml

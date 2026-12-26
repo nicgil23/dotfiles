@@ -48,6 +48,7 @@ Singleton {
     property string accentPickerTarget: "desktop" // "desktop" or "lockscreen"
     property bool dashboardOpen: false
     property int dashboardActiveTab: 0
+    property int dashClockTab: 0
     property bool systemMonitorOpen: false
     property bool regionSelectorOpen: false
     property bool overviewOpen: false

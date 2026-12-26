@@ -10,6 +10,7 @@ import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import Qt5Compat.GraphicalEffects
 import QtQuick.Controls
+import "../Alarm"
 import "../NotificationCenter"
 import "../StatusBar"
 
@@ -994,6 +995,19 @@ MouseArea {
                 isLockWaveActive: root.shouldVisualize
             }
         }
+    }
+
+    // ── Alarm card (AlarmPanel hides while locked because session-lock sits above layer-shell) ──
+    Loader {
+        id: lockAlarmLoader
+        z: 999
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            top: parent.top
+            topMargin: ((Config.options?.statusBar?.height ?? 40) * Appearance.effectiveScale) + (16 * Appearance.effectiveScale)
+        }
+        active: AlarmService.ringing
+        sourceComponent: AlarmCard {}
     }
 }
 
