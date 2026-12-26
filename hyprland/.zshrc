@@ -17,6 +17,12 @@ ZSH_DISABLE_COMPFIX="true"
 DISABLE_UNTRACKED_FILES_DIRTY="true"
 zstyle ':omz:update' mode disabled
 
+# Cache compinit for 24h (avoids full compaudit/compinit scan on every terminal open)
+ZSH_COMPDUMP="$HOME/.zcompdump-${HOST}-${ZSH_VERSION}"
+if () { setopt local_options null_glob; local -a f=($ZSH_COMPDUMP(Nmh-24)); (( $#f )); }; then
+    compinit() { unfunction compinit; autoload -Uz compinit; compinit -C -d "$ZSH_COMPDUMP"; }
+fi
+
 # Load Oh My ZSH if the entry script exists
 if [ -f "$ZSH/oh-my-zsh.sh" ]; then
     source "$ZSH/oh-my-zsh.sh"

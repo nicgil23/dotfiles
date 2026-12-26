@@ -158,7 +158,7 @@ run_daemon() {
 
     # Escuchar eventos de cambio en NetworkManager (con debounce de 5s)
     nmcli monitor 2>/dev/null | while read -r line; do
-        if echo "$line" | grep -qE "Connectivity is now 'portal'|in the 'connected' state|connected"; then
+        if [[ "$line" =~ (Connectivity\ is\ now\ \'portal\'|in\ the\ \'connected\'\ state|connected) ]]; then
             local now
             now=$(date +%s)
             if (( now - LAST_CHECK_TS < 5 )); then
@@ -173,7 +173,7 @@ run_daemon() {
             elif [ "$state" = "full" ]; then
                 NOTIFIED_SSID=""
             fi
-        elif echo "$line" | grep -qE "Connectivity is now 'full'|disconnected"; then
+        elif [[ "$line" =~ (Connectivity\ is\ now\ \'full\'|disconnected) ]]; then
             local current_state
             current_state=$(nmcli networking connectivity check 2>/dev/null)
             if [ "$current_state" = "full" ] || [ "$current_state" = "none" ]; then

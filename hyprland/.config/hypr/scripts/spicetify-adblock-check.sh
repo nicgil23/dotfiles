@@ -12,7 +12,7 @@ mkdir -p "$EXT_DIR"
 # 1. Verificar si adblock.js existe y no está vacío. Si no existe, descargarlo.
 if [ ! -s "$EXT_FILE" ]; then
     echo "[Spicetify Check] Plugin adblockify no encontrado o vacío. Descargando..."
-    curl -fsSL "$URL" -o "$EXT_FILE"
+    curl -fsSL --connect-timeout 5 --max-time 20 "$URL" -o "$EXT_FILE"
 fi
 
 if command -v spicetify &>/dev/null; then

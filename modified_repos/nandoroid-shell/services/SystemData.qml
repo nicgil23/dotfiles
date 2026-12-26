@@ -527,10 +527,17 @@ Singleton {
     Timer {
         id: updateTimer
         interval: root.activeInterval
-        running: true
+        running: !root.shouldPause
         repeat: true
         triggeredOnStart: false
         onTriggered: root.update()
+    }
+
+    onShouldPauseChanged: {
+        if (!shouldPause) {
+            root.update();
+            updateTimer.restart();
+        }
     }
     
     Connections {

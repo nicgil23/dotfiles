@@ -3,7 +3,7 @@
 # Helper script for Hyprland idle and lockscreen coordination
 
 NANDOROID_DIR="$HOME/dotfiles/modified_repos/nandoroid-shell"
-SAVED_BRIGHTNESS_FILE="/tmp/hypr_original_brightness"
+SAVED_DIM_FLAG="/tmp/hypr_dimmed"
 
 is_screen_locked() {
     local locked
@@ -15,30 +15,21 @@ is_screen_locked() {
 }
 
 save_and_dim() {
-    local cur
-    cur=$(brightnessctl get 2>/dev/null)
-    # Only save if current brightness is higher than 100 to avoid overwriting with dimmed state
-    if [ -n "$cur" ] && [ "$cur" -gt 100 ]; then
-        echo "$cur" > "$SAVED_BRIGHTNESS_FILE"
+    if [ ! -f "$SAVED_DIM_FLAG" ]; then
+        brightnessctl -s >/dev/null 2>&1 && touch "$SAVED_DIM_FLAG"
     fi
-    brightnessctl set 10
+    brightnessctl set 5% >/dev/null 2>&1
 }
 
 restore_brightness() {
-    if [ -f "$SAVED_BRIGHTNESS_FILE" ]; then
-        local target
-        target=$(cat "$SAVED_BRIGHTNESS_FILE" 2>/dev/null)
-        if [ -n "$target" ] && [ "$target" -gt 100 ]; then
-            brightnessctl set "$target"
-        else
-            brightnessctl set 100%
-        fi
-        rm -f "$SAVED_BRIGHTNESS_FILE"
+    if [ -f "$SAVED_DIM_FLAG" ]; then
+        brightnessctl -r >/dev/null 2>&1
+        rm -f "$SAVED_DIM_FLAG"
     else
-        local cur
-        cur=$(brightnessctl get 2>/dev/null)
-        if [ -n "$cur" ] && [ "$cur" -le 100 ]; then
-            brightnessctl set 100%
+        local cur_pct
+        cur_pct=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d '%')
+        if [ -n "$cur_pct" ] && [ "$cur_pct" -le 5 ]; then
+            brightnessctl set 50% >/dev/null 2>&1
         fi
     fi
 }
