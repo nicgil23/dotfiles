@@ -74,6 +74,7 @@ keymap = [
 	{ on = "X",         run = "unyank",                      desc = "Cancel the yank status" },
 	{ on = "d",         run = "remove",                      desc = "Trash selected files" },
 	{ on = "D",         run = "remove --permanently",        desc = "Permanently delete selected files" },
+	{ on = "u",         run = "plugin restore",              desc = "Restore last deleted files/folders" },
 	{ on = "a",         run = "create",                      desc = "Create a file (ends with / for directories)" },
 	{ on = "r",         run = "rename --cursor=before_ext",  desc = "Rename selected file(s)" },
 	{ on = ";",         run = "shell --interactive",         desc = "Run a shell command" },
@@ -131,6 +132,13 @@ keymap = [
 	{ on = [ "g", "a" ],       run = "cd ~/Music/Apolo", desc = "Go ~/Music/Apolo" },
 	{ on = [ "g", "<Space>" ], run = "cd --interactive", desc = "Jump interactively" },
 	{ on = [ "g", "f" ],       run = "follow",           desc = "Follow hovered symlink" },
+
+	# Recycle Bin
+	{ on = [ "R", "o" ], run = "plugin recycle-bin -- open",      desc = "Open Trash" },
+	{ on = [ "R", "r" ], run = "plugin recycle-bin -- restore",   desc = "Restore selected from Trash" },
+	{ on = [ "R", "d" ], run = "plugin recycle-bin -- delete",    desc = "Delete selected from Trash" },
+	{ on = [ "R", "e" ], run = "plugin recycle-bin -- empty",     desc = "Empty Trash" },
+	{ on = [ "R", "D" ], run = "plugin recycle-bin -- emptyDays", desc = "Empty Trash by days" },
 
 	# Apolo Music Suite
 	{ on = [ "A", "t" ], run = 'shell --block "apolo process \"$@\"; echo \"Press enter to exit\"; read _"', desc = "Process & tag files" },
