@@ -12,7 +12,6 @@ CACHE_FILE="$CACHE_DIR/wallpaper_lightness.json"
 LOCK_FILE="$CACHE_DIR/wallpaper_lightness.lock"
 
 mkdir -p "$CACHE_DIR"
-[[ ! -s "$CACHE_FILE" ]] && printf '{}\n' > "$CACHE_FILE"
 
 wp_key() {
     local p="$1"
@@ -26,6 +25,7 @@ wp_key() {
 lookup_entry() {
     local k="$1"
     local field="$2"
+    [[ ! -s "$CACHE_FILE" ]] && return 0
     jq -r --arg k "$k" --arg f "$field" '.[$k][$f] // empty' "$CACHE_FILE" 2>/dev/null
 }
 
@@ -35,6 +35,7 @@ store_entry() {
     local lock_val="${3:-}"
     exec 9>"$LOCK_FILE"
     flock -w 5 9 || true
+    [[ ! -s "$CACHE_FILE" ]] && printf '{}\n' > "$CACHE_FILE"
     jq --arg k "$k" --arg t "$top_val" --arg l "$lock_val" '
         .[$k] = ((.[$k] // {})
             + (if $t != "" then {topMean: ($t | tonumber)} else {} end)

@@ -80,10 +80,14 @@ Singleton {
         onFileChanged: {
             this.reload()
         }
-        onLoadedChanged: {
+        onLoaded: {
             const fileContent = themeFileView.text()
             if (fileContent.trim() !== "") {
-                root.applyColors(fileContent)
+                try {
+                    root.applyColors(fileContent)
+                } catch (e) {
+                    console.warn("[MaterialThemeLoader] parse error:", e)
+                }
             }
         }
         onLoadFailed: error => {

@@ -28,6 +28,7 @@ LAST_SILHOUETTE_FILE="$CACHE_DIR/last_silhouette.txt"
 LOCK_CACHE_DIR="$CACHE_DIR/lock"
 PREVIEW_CACHE_DIR="$CACHE_DIR/previews"
 LOCK_FILE="$CACHE_DIR/matugen_cached.lock"
+RUN_LOCK="$CACHE_DIR/matugen_run.lock"
 
 mkdir -p "$CACHE_DIR" "$LOCK_CACHE_DIR" "$PREVIEW_CACHE_DIR" "$STATE_DIR/wallpaper"
 
@@ -82,11 +83,46 @@ store_source_hex() {
     exec 9>&-
 }
 
+MATUGEN_TMP_LINK=""
+MATUGEN_IMG=""
+cleanup_tmp_link() {
+    [[ -n "$MATUGEN_TMP_LINK" ]] && rm -f "$MATUGEN_TMP_LINK"
+}
+trap cleanup_tmp_link EXIT
+trap 'cleanup_tmp_link; exit 143' TERM INT
+
+resolve_matugen_img() {
+    local real="$1"
+    local magic ext actual_ext=""
+    MATUGEN_IMG="$real"
+    magic=$(od -An -tx1 -N12 "$real" 2>/dev/null | tr -d ' \n')
+    case "$magic" in
+        89504e470d0a1a0a*) actual_ext="png" ;;
+        ffd8ff*) actual_ext="jpg" ;;
+        52494646????????57454250*) actual_ext="webp" ;;
+        47494638*) actual_ext="gif" ;;
+    esac
+    [[ -z "$actual_ext" ]] && return 0
+
+    ext="${real##*.}"
+    ext="${ext,,}"
+    [[ "$ext" == "jpeg" ]] && ext="jpg"
+    if [[ "$ext" != "$actual_ext" ]]; then
+        cleanup_tmp_link
+        MATUGEN_TMP_LINK="/tmp/matugen_ext_fix.${BASHPID}.${actual_ext}"
+        ln -sf "$real" "$MATUGEN_TMP_LINK"
+        MATUGEN_IMG="$MATUGEN_TMP_LINK"
+    fi
+}
+
 extract_source_hex_dry() {
     local real="$1"
     local mode="$2"
-    local raw
-    raw=$(matugen --dry-run -t scheme-tonal-spot -m "$mode" image "$real" --source-color-index 0 -j hex --old-json-output 2>/dev/null) || return 1
+    local raw rc=0
+    resolve_matugen_img "$real"
+    raw=$(matugen --dry-run -t scheme-tonal-spot -m "$mode" image "$MATUGEN_IMG" --source-color-index 0 -j hex --old-json-output 2>/dev/null) || rc=$?
+    cleanup_tmp_link
+    [[ "$rc" -ne 0 ]] && return "$rc"
     printf '%s' "$raw" | jq -r '
         .colors.source_color.default // .colors.source_color.dark // .colors.source_color.light // empty
     ' 2>/dev/null
@@ -156,6 +192,9 @@ case "$ACTION" in
             exit 1
         fi
 
+        exec 8>"$RUN_LOCK"
+        flock -w 30 8 || exit 1
+
         REAL=$(realpath "$IMG_PATH")
         STAT_SIG=$(stat -c '%Y:%s' "$REAL")
         IMG_KEY="${REAL}|${STAT_SIG}"
@@ -175,7 +214,11 @@ case "$ACTION" in
             matugen -c "$CONFIG_FILE" -t "$SCHEME" -m "$MODE" color hex "$CACHED_HEX" || exit $?
             update_wallpaper_metadata "$REAL"
         else
-            matugen -c "$CONFIG_FILE" -t "$SCHEME" -m "$MODE" image "$REAL" --source-color-index 0 || exit $?
+            resolve_matugen_img "$REAL"
+            matugen -c "$CONFIG_FILE" -t "$SCHEME" -m "$MODE" image "$MATUGEN_IMG" --source-color-index 0 || exit $?
+            if [[ "$MATUGEN_IMG" != "$REAL" ]]; then
+                update_wallpaper_metadata "$REAL"
+            fi
             if [[ -s "$SOURCE_COLOR_FILE" ]]; then
                 HEX=$(tr -d '[:space:]' < "$SOURCE_COLOR_FILE")
                 store_source_hex "$IMG_KEY" "$HEX"
@@ -196,6 +239,9 @@ case "$ACTION" in
             echo "matugen_cached: invalid hex color: $RAW_HEX" >&2
             exit 1
         }
+
+        exec 8>"$RUN_LOCK"
+        flock -w 30 8 || exit 1
 
         CFG_H=$(cfg_hash)
         RUN_KEY=$(printf '%s' "color|${HEX}|${SCHEME}|${MODE}|${CFG_H}" | sha256sum | awk '{print $1}')
@@ -222,6 +268,9 @@ case "$ACTION" in
             exit 1
         fi
 
+        exec 8>"$RUN_LOCK"
+        flock -w 30 8 || exit 1
+
         REAL=$(realpath "$IMG_PATH")
         SOURCE_HEX=$(resolve_source_hex "$REAL" "$MODE") || exit 1
         HEX_CLEAN="${SOURCE_HEX#\#}"
@@ -246,6 +295,9 @@ case "$ACTION" in
             echo "matugen_cached: image file not found: $IMG_PATH" >&2
             exit 1
         fi
+
+        exec 8>"$RUN_LOCK"
+        flock -w 30 8 || exit 1
 
         REAL=$(realpath "$IMG_PATH")
         SOURCE_HEX=$(resolve_source_hex "$REAL" "$MODE") || exit 1

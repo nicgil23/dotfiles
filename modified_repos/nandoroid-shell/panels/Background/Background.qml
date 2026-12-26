@@ -207,7 +207,9 @@ Variants {
                 property real aspectY: 1.0
                 property vector2d aspectRatio: Qt.vector2d(aspectX, aspectY)
                 property vector2d origin: Qt.vector2d(0.5, 0.5)
-                fragmentShader: Qt.resolvedUrl(`shaders/${bgRoot.currentShader}.frag.qsb`)
+                fragmentShader: (bgRoot.currentShader !== "sweep" && bgRoot.currentShader !== "expand")
+                    ? Qt.resolvedUrl(`shaders/${bgRoot.currentShader}.frag.qsb`)
+                    : ""
             }
 
             // Real Horizontal Sweep (Left-to-Right Wipe)

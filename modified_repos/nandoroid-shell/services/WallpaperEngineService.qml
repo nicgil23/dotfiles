@@ -352,13 +352,6 @@ print(json.dumps(props))
             let weId = targetFolder.replace(/\/+$/, "").split("/").pop();
             root._currentWeId = weId;
             let cachedThumb = root.weThumbsDir + "/" + weId + ".png";
-
-            // Reuse cached live screenshot immediately for Matugen if available
-            Quickshell.execDetached([
-                "sh", "-c",
-                'mkdir -p "$1"; if [ -s "$2" ]; then cp -f "$2" "$3"; else rm -f "$3"; fi',
-                "sh", root.weThumbsDir, cachedThumb, sPath
-            ]);
             
             let args = [
                 "linux-wallpaperengine",
@@ -387,12 +380,34 @@ print(json.dumps(props))
                 args.push("--set-property", key + "=" + valStr);
             }
             args.push(targetFolder);
-            activeProcess.command = args;
+            // Route through clearScreenshotProc so screenshotPath is cleared before
+            // linux-wallpaperengine starts (and cached thumb colors apply without writing sPath).
+            clearScreenshotProc.pendingArgs = args;
+            clearScreenshotProc.cachedThumb = cachedThumb;
+            clearScreenshotProc.running = false;
+            clearScreenshotProc.command = [
+                "sh", "-c",
+                'mkdir -p "$1"; rm -f "$2"; if [ -s "$3" ]; then echo CACHED; fi',
+                "sh", root.weThumbsDir, sPath, cachedThumb
+            ];
+            clearScreenshotProc.running = true;
+        }
+    }
+
+    Process {
+        id: clearScreenshotProc
+        property var pendingArgs: []
+        property string cachedThumb: ""
+        stdout: StdioCollector { id: clearScreenshotOut }
+        onExited: () => {
+            if (!root.isApplying || pendingArgs.length === 0) return;
+            if (clearScreenshotOut.text.trim() === "CACHED" && cachedThumb !== "") {
+                Wallpapers.generateColors(cachedThumb);
+            }
+            activeProcess.command = pendingArgs;
             activeProcess.running = true;
             matugenWatchTimer.attempts = 0;
             matugenWatchTimer.restart();
-            
-            // Failsafe: stop forced running after 65 seconds even if screenshot fails
             applyFinishFailsafe.restart();
         }
     }
@@ -593,7 +608,9 @@ print(json.dumps(wallpapers))
 
     // Defensive cleanup for externally launched linux-wallpaperengine instances
     function ensureStopped() {
-        Quickshell.execDetached([root.stopScript]);
+        if (!stopProcess.running) {
+            stopProcess.running = true;
+        }
     }
 
     // SIGSTOP/SIGCONT pausing removed: freezing an active Wayland/OpenGL/PipeWire client

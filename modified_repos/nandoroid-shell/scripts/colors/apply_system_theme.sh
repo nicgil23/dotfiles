@@ -11,6 +11,9 @@ COLORS_JSON="$XDG_STATE_HOME/quickshell/user/generated/colors.json"
 HASH_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/matugen/hook_hashes"
 mkdir -p "$HASH_DIR"
 
+exec 9>"$HASH_DIR/apply_system_theme.lock"
+flock -w 15 9 || exit 0
+
 # Extract both settings in a single jq invocation
 MATUGEN_SCHEME="scheme-tonal-spot"
 DARK_MODE="true"
@@ -32,6 +35,21 @@ if [[ "$current_scheme" != "$desired_scheme" ]]; then
 fi
 
 current_gtk_theme=$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'")
+# Self-heal if interrupted bounce left GTK stuck on a fallback/empty theme
+if [[ -z "$current_gtk_theme" || "$current_gtk_theme" == "Default" || "$current_gtk_theme" == "Adwaita" ]]; then
+    ini_theme=""
+    if [[ -f "$HOME/.config/gtk-3.0/settings.ini" ]]; then
+        ini_theme=$(awk -F= '/^gtk-theme-name=/{print $2; exit}' "$HOME/.config/gtk-3.0/settings.ini" 2>/dev/null | tr -d '\r')
+    fi
+    if [[ -n "$ini_theme" && "$ini_theme" != "Default" && "$ini_theme" != "Adwaita" ]]; then
+        current_gtk_theme="$ini_theme"
+    else
+        current_gtk_theme="adw-gtk3"
+        [[ "$DARK_MODE" == "true" ]] && current_gtk_theme="adw-gtk3-dark"
+    fi
+    gsettings set org.gnome.desktop.interface gtk-theme "$current_gtk_theme"
+fi
+
 if [[ "$current_gtk_theme" == "adw-gtk3-dark" || "$current_gtk_theme" == "adw-gtk3" ]]; then
     desired_gtk="adw-gtk3"
     [[ "$DARK_MODE" == "true" ]] && desired_gtk="adw-gtk3-dark"
@@ -53,15 +71,29 @@ gtk_state_file="$HASH_DIR/gtk_state.sha"
 old_gtk_hash=""
 [[ -f "$gtk_state_file" ]] && read -r old_gtk_hash < "$gtk_state_file"
 
+_BOUNCING_GTK=0
+_TARGET_GTK_THEME=""
+_restore_gtk_on_exit() {
+    if [[ "$_BOUNCING_GTK" -eq 1 && -n "$_TARGET_GTK_THEME" ]]; then
+        gsettings set org.gnome.desktop.interface gtk-theme "$_TARGET_GTK_THEME" 2>/dev/null || true
+        _BOUNCING_GTK=0
+    fi
+}
+trap _restore_gtk_on_exit EXIT
+trap '_restore_gtk_on_exit; exit 143' TERM INT
+
 if [[ -n "$current_gtk_theme" && "$gtk_hash" != "$old_gtk_hash" ]]; then
     if [[ "$current_gtk_theme" == "Default" ]]; then
         fallback_theme="Adwaita"
     else
         fallback_theme="Default"
     fi
+    _TARGET_GTK_THEME="$current_gtk_theme"
+    _BOUNCING_GTK=1
     gsettings set org.gnome.desktop.interface gtk-theme "$fallback_theme"
     sleep 0.2
     gsettings set org.gnome.desktop.interface gtk-theme "$current_gtk_theme"
+    _BOUNCING_GTK=0
     printf '%s\n' "$gtk_hash" > "${gtk_state_file}.tmp.$$" && mv -f "${gtk_state_file}.tmp.$$" "$gtk_state_file"
 fi
 
@@ -94,7 +126,7 @@ if [[ -d "$VENV_PATH" && -f "$COLOR_FILE" ]]; then
     [[ -f "$kde_state_file" ]] && read -r old_kde_state < "$kde_state_file"
 
     if [[ "$kde_state" != "$old_kde_state" ]]; then
-        pkill -f "kde-material-you-colors" || true
+        pkill -f "[k]de-material-you-colors" || true
         "$VENV_PATH/bin/kde-material-you-colors" "$MODE_FLAG" --color "$COLOR" -sv "$sv_num" >/dev/null 2>&1 &
         printf '%s\n' "$kde_state" > "${kde_state_file}.tmp.$$" && mv -f "${kde_state_file}.tmp.$$" "$kde_state_file"
     fi

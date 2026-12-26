@@ -214,6 +214,44 @@ Singleton {
 
     readonly property string matugenCachedScript: Quickshell.shellPath("scripts/colors/matugen_cached.sh")
     property string _lastLockJsonStr: ""
+    property string _pendingMatugenPath: ""
+    property string _pendingMatugenHex: ""
+    property bool _suppressMatugenWatch: false
+
+    function _runMatugenImage(cleanPath) {
+        if (!cleanPath) return;
+        if (matugenProc.running || matugenColorProc.running) {
+            root._pendingMatugenPath = cleanPath;
+            root._pendingMatugenHex = "";
+            return;
+        }
+        matugenProc.filePath = cleanPath;
+        matugenProc.running = true;
+    }
+
+    function _runMatugenColor(hex) {
+        if (!hex) return;
+        if (matugenProc.running || matugenColorProc.running) {
+            root._pendingMatugenHex = hex;
+            root._pendingMatugenPath = "";
+            return;
+        }
+        matugenColorProc.hexColor = hex;
+        matugenColorProc.running = true;
+    }
+
+    function _drainMatugenQueue() {
+        if (matugenProc.running || matugenColorProc.running) return;
+        if (root._pendingMatugenPath !== "") {
+            const nextPath = root._pendingMatugenPath;
+            root._pendingMatugenPath = "";
+            Qt.callLater(() => root._runMatugenImage(nextPath));
+        } else if (root._pendingMatugenHex !== "") {
+            const nextHex = root._pendingMatugenHex;
+            root._pendingMatugenHex = "";
+            Qt.callLater(() => root._runMatugenColor(nextHex));
+        }
+    }
 
     // Helper process to generate material colors (memoized via matugen_cached.sh)
     Process {
@@ -223,6 +261,10 @@ Singleton {
         property string scheme: Config.options.appearance.background.matugenScheme || "scheme-tonal-spot"
 
         onRunningChanged: if (running) CavaService.stop(); else CavaService.start();
+        onExited: (exitCode) => {
+            if (exitCode === 0) MaterialThemeLoader.reapplyTheme();
+            root._drainMatugenQueue();
+        }
 
         stderr: StdioCollector {
             onStreamFinished: {
@@ -245,6 +287,20 @@ Singleton {
         }
 
         onRunningChanged: if (running) CavaService.stop(); else CavaService.start();
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                const bg = Config.ready ? Config.options.appearance.background : null;
+                if (bg && !bg.matugen && bg.matugenThemeFile !== "") {
+                    const themesDir = Qt.resolvedUrl("../assets/themes/").toString();
+                    const cleanDir = themesDir.startsWith("file://") ? themesDir.substring(7) : themesDir;
+                    themeWriteProc.sourcePath = cleanDir + bg.matugenThemeFile;
+                    themeWriteProc.running = true;
+                } else {
+                    MaterialThemeLoader.reapplyTheme();
+                }
+            }
+            root._drainMatugenQueue();
+        }
 
         stderr: StdioCollector {
             onStreamFinished: {
@@ -326,6 +382,26 @@ Singleton {
         return Config.options.appearance.background.wallpaperPath;
     }
 
+    // Debounce matugen execution on rapid wallpaper switching (visual change stays instant)
+    Timer {
+        id: matugenDebounceTimer
+        interval: 600
+        repeat: false
+        property string pendingPath: ""
+        onTriggered: {
+            if (pendingPath === "") return;
+            const p = pendingPath;
+            pendingPath = "";
+            root._runMatugenImage(p);
+        }
+    }
+
+    function scheduleMatugen(cleanPath) {
+        if (!cleanPath) return;
+        matugenDebounceTimer.pendingPath = cleanPath;
+        matugenDebounceTimer.restart();
+    }
+
     function toggleDarkMode() {
         if (!Config.ready) return;
         Config.options.appearance.background.darkmode = !Config.options.appearance.background.darkmode;
@@ -336,8 +412,17 @@ Singleton {
             const path = root.getWallpaperPath(source)
             const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString()
             if (cleanPath !== "") {
-                matugenProc.filePath = cleanPath
-                matugenProc.running = true
+                matugenDebounceTimer.stop();
+                matugenDebounceTimer.pendingPath = "";
+                root._runMatugenImage(cleanPath);
+            }
+        } else if (Config.options.appearance.background.matugenThemeFile !== "") {
+            const hex = Config.options.appearance.background.matugenCustomColor
+            if (hex) {
+                matugenDebounceTimer.stop();
+                matugenDebounceTimer.pendingPath = "";
+                root._pendingMatugenPath = "";
+                root._runMatugenColor(hex);
             }
         } else {
             const hex = Config.options.appearance.background.matugenCustomColor
@@ -368,29 +453,38 @@ Singleton {
             Config.options.lock.wallpaperPath = "file://" + cleanPath
         }
 
-        if (Config.options.appearance.background.matugen) {
-            matugenProc.filePath = cleanPath
-            matugenProc.running = true
-        } else {
-            // Reset from custom accent to matugen-from-wallpaper
-            Config.options.appearance.background.matugen = true
-            Config.options.appearance.background.matugenCustomColor = ""
-            Config.options.appearance.background.matugenThemeFile = ""
+        if (!Config.options.appearance.background.matugen) {
+            // Reset from custom accent/theme to matugen-from-wallpaper without triggering an un-debounced run
+            root._suppressMatugenWatch = true;
+            try {
+                Config.options.appearance.background.matugenCustomColor = ""
+                Config.options.appearance.background.matugenThemeFile = ""
+                Config.options.appearance.background.matugen = true
+            } finally {
+                root._suppressMatugenWatch = false;
+            }
         }
+        root.scheduleMatugen(cleanPath);
     }
 
     function applyScheme(scheme, source = "") {
         if (source === "") source = Config.options.appearance.background.matugenSource || "desktop"
-        Config.options.appearance.background.matugen = true
-        Config.options.appearance.background.matugenScheme = scheme
-        Config.options.appearance.background.matugenSource = source
+        root._suppressMatugenWatch = true;
+        try {
+            Config.options.appearance.background.matugenScheme = scheme
+            Config.options.appearance.background.matugenSource = source
+            Config.options.appearance.background.matugen = true
+        } finally {
+            root._suppressMatugenWatch = false;
+        }
         
         if (Config.options.appearance.background.matugen) {
             const path = root.getWallpaperPath(source)
             const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString()
             if (cleanPath === "") return
-            matugenProc.filePath = cleanPath
-            matugenProc.running = true
+            matugenDebounceTimer.stop();
+            matugenDebounceTimer.pendingPath = "";
+            root._runMatugenImage(cleanPath);
         }
 
         // Also regenerate lockscreen colors if using separate wallpaper
@@ -410,15 +504,16 @@ Singleton {
         var savedApplyingTheme = root._applyingTheme;
         root._applyingTheme = false;
 
+        matugenDebounceTimer.stop();
+        matugenDebounceTimer.pendingPath = "";
+        root._pendingMatugenPath = "";
+
         Config.options.appearance.background.matugen = false // Disable wallpaper-based matugen
         Config.options.appearance.background.matugenCustomColor = hex
         Config.options.appearance.background.matugenThemeFile = ""
         Config.options.appearance.background.matugenSource = source
         
-        matugenColorProc.running = false;
-        matugenColorProc.hexColor = hex;
-        // Small delay to ensure process state reset
-        Qt.callLater(() => { matugenColorProc.running = true; });
+        root._runMatugenColor(hex);
 
         // Accent for desktop only — regenerate lockscreen colors only if using a different wallpaper
         if (source !== "lockscreen" && Config.options.lock.useSeparateWallpaper && Config.options.lock.wallpaperPath) {
@@ -442,9 +537,9 @@ Singleton {
             sleep 0.5
             HEX=$(hyprpicker --no-fancy)
             if [[ "$HEX" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
-                quickshell -c nandoroid ipc call wallpaper_accent apply_accent "$HEX" "${finalTarget}"
+                ${Directories.ipcCommandPrefixString} ipc call wallpaper_accent apply_accent "$HEX" "${finalTarget}"
             else
-                quickshell -c nandoroid ipc call wallpaper_accent close_accent
+                ${Directories.ipcCommandPrefixString} ipc call wallpaper_accent close_accent
             fi
         `;
         Quickshell.execDetached(["bash", "-c", cmd]);
@@ -474,9 +569,20 @@ Singleton {
 
     Process {
         id: themeWriteProc
-        command: ["bash", "-c", `cat "${sourcePath}" > "${targetPath}"`]
+        command: ["bash", "-c", 'cat "$1" > "$2"', "sh", sourcePath, targetPath]
         property string sourcePath
         property string targetPath: Directories.generatedMaterialThemePath
+        onExited: (exitCode) => {
+            if (exitCode === 0) {
+                MaterialThemeLoader.reapplyTheme();
+                if (Config.ready && Config.options.lock.useSeparateWallpaper) {
+                    Quickshell.execDetached([
+                        "sh", "-c", 'cp "$1" "$2"',
+                        "sh", Directories.generatedMaterialThemePath, Directories.generatedLockColorsPath
+                    ]);
+                }
+            }
+        }
     }
 
     Process {
@@ -496,6 +602,9 @@ Singleton {
 
     function applyTheme(fileName) {
         if (!Config.ready) return;
+        matugenDebounceTimer.stop();
+        matugenDebounceTimer.pendingPath = "";
+        root._pendingMatugenPath = "";
         root._applyingTheme = true;
         const themesDir = Qt.resolvedUrl("../assets/themes/").toString();
         const cleanDir = themesDir.startsWith("file://") ? themesDir.substring(7) : themesDir;
@@ -519,27 +628,19 @@ Singleton {
             }
 
             // Run matugen to generate full system colors (GTK, KDE, etc) from the first basic color
-            matugenColorProc.hexColor = theme.colors[0];
-            matugenColorProc.running = true;
+            root._runMatugenColor(theme.colors[0]);
         }
 
         // 1. apply immediately to UI (for fast feedback)
         themeReadProc.filePath = fullPath;
         themeReadProc.running = true;
         
-        // 2. Save for persistence (MaterialThemeLoader watches this)
+        // 2. Save for persistence (themeWriteProc.onExited reapplies theme & syncs lockscreen colors)
         themeWriteProc.sourcePath = fullPath;
         themeWriteProc.running = true;
 
-        // Basic themes apply to both desktop and lockscreen
         Qt.callLater(() => {
             root._applyingTheme = false;
-            if (Config.ready && Config.options.lock.useSeparateWallpaper) {
-                Quickshell.execDetached([
-                    "sh", "-c", 'cp "$1" "$2"',
-                    "sh", Directories.generatedMaterialThemePath, Directories.generatedLockColorsPath
-                ]);
-            }
         });
     }
     
@@ -554,8 +655,7 @@ Singleton {
             const path = root.getWallpaperPath(source);
             const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString();
             if (cleanPath !== "") {
-                matugenProc.filePath = cleanPath;
-                matugenProc.running = true;
+                root._runMatugenImage(cleanPath);
             }
         }
     }
@@ -591,8 +691,7 @@ Singleton {
     function generateColors(path) {
         const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString()
         if (Config.options.appearance.background.matugen) {
-            matugenProc.filePath = cleanPath
-            matugenProc.running = true
+            root._runMatugenImage(cleanPath);
         }
         // Also generate lockscreen colors if the lockscreen uses this path
         if (Config.options.lock.useSeparateWallpaper &&
@@ -839,6 +938,7 @@ Singleton {
         target: (Config.ready && Config.options.appearance) ? Config.options.appearance.background : null
         ignoreUnknownSignals: true
         function onMatugenChanged() {
+            if (root._suppressMatugenWatch) return;
             if (!Config.ready) return;
             const bg = Config.options.appearance.background;
             if (bg.matugen) {
