@@ -54,7 +54,8 @@
             "type": "command",
             "key": "󰥔 OS Age  ",
             "keyColor": "yellow",
-            "text": "birth_install=$(stat -c %W /); current=$(date +%s); days_difference=$(( (current - birth_install) / 86400 )); echo $days_difference days"
+            "shell": "/bin/bash",
+            "text": "printf '%d days\\n' $(( ($(printf '%(%s)T' -1) - 1773139863) / 86400 ))"
         },
         {
             "type": "memory",

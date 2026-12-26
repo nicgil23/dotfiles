@@ -1,3 +1,4 @@
+-- Upstream: https://github.com/mpv-player/mpv/blob/master/TOOLS/lua/autoload.lua @ 867990d949e9
 -- This script automatically loads playlist entries before and after the
 -- currently played file. It does so by scanning the directory a file is
 -- located in when starting playback. It sorts the directory entries
@@ -289,6 +290,8 @@ local function scan_dir(path, current_file, dir_mode, separator, dir_depth, tota
     end
 end
 
+local dir_scan_cache = { dir = nil, mtime = nil, mode = nil, ext_key = nil, files = nil }
+
 local function find_and_add_entries()
     local aborted = mp.get_property_native("playback-abort")
     if aborted then
@@ -297,6 +300,7 @@ local function find_and_add_entries()
     end
 
     local path = mp.get_property("path", "")
+
     local dir, filename = utils.split_path(path)
     msg.trace(("dir: %s, filename: %s"):format(dir, filename))
     if o.disabled then
@@ -304,6 +308,11 @@ local function find_and_add_entries()
         return
     elseif #dir == 0 then
         msg.debug("stopping: not a local path")
+        return
+    end
+    local pathinfo = utils.file_info(path)
+    if pathinfo and pathinfo.is_dir then
+        msg.debug("stopping: path is a directory")
         return
     end
 
@@ -342,10 +351,27 @@ local function find_and_add_entries()
         utils.to_string(pl)))
 
     local files = {}
-    scan_dir(autoloaded_dir, path,
-             o.directory_mode or mp.get_property("directory-mode", "lazy"),
-             mp.get_property_native("platform") == "windows" and "\\" or "/",
-             0, files, extensions)
+    local dir_info = utils.file_info(autoloaded_dir)
+    local dir_mtime = dir_info and dir_info.mtime or nil
+    local scan_mode = o.directory_mode or mp.get_property("directory-mode", "lazy")
+    local ext_key = o.same_type and (this_ext:lower()) or "ALL"
+
+    if dir_scan_cache.files and dir_scan_cache.dir == autoloaded_dir
+       and dir_scan_cache.mtime == dir_mtime and dir_scan_cache.mode == scan_mode
+       and dir_scan_cache.ext_key == ext_key then
+        files = dir_scan_cache.files
+    else
+        scan_dir(autoloaded_dir, path, scan_mode,
+                 mp.get_property_native("platform") == "windows" and "\\" or "/",
+                 0, files, extensions)
+        if dir_mtime ~= nil then
+            dir_scan_cache.dir = autoloaded_dir
+            dir_scan_cache.mtime = dir_mtime
+            dir_scan_cache.mode = scan_mode
+            dir_scan_cache.ext_key = ext_key
+            dir_scan_cache.files = files
+        end
+    end
 
     if next(files) == nil then
         msg.debug("no other files or directories in directory")
@@ -371,6 +397,9 @@ local function find_and_add_entries()
     for _, entry in ipairs(pl) do
         added_entries[entry.filename] = true
     end
+
+    -- stop initial file from being added twice
+    added_entries[path] = true
 
     local append = {[-1] = {}, [1] = {}}
     for direction = -1, 1, 2 do -- 2 iterations, with direction = -1 and +1

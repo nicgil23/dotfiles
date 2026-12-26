@@ -109,7 +109,7 @@
     },
     "custom/terminal": {
         "format": "",
-        "on-click": "kitty",
+        "on-click": "kitty -1",
         "tooltip-format": "Kitty Terminal"
     },
     "custom/calculator": {
@@ -126,7 +126,8 @@
         "return-type": "json",
         "escape": true,
         "exec-on-event": true,
-        "interval": 60,
+        "interval": "once",
+        "signal": 8,
         "exec": "~/dotfiles/hyprland/.config/hypr/scripts/hypridle-toogle.sh status",
         "on-click": "~/dotfiles/hyprland/.config/hypr/scripts/hypridle-toogle.sh toggle"
     },
@@ -193,7 +194,7 @@
         "tooltip-format-wifi": "{essid} ({frequency} GHz)\n⇣{bandwidthDownBytes}  ⇡{bandwidthUpBytes}",
         "tooltip-format-ethernet": "⇣{bandwidthDownBytes}  ⇡{bandwidthUpBytes}",
         "tooltip-format-disconnected": "Disconnected",
-        "interval": 3,
+        "interval": 5,
         "spacing": 1,
         "on-click": "kitty --class=local.impala impala"
     },

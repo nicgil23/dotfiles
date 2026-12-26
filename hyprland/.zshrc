@@ -2,6 +2,8 @@
 export ZSH="$HOME/.config/ohmyzsh"
 
 # Centralized PATH definition (without duplicates)
+typeset -U path PATH
+typeset -TU XDG_DATA_DIRS xdg_data_dirs
 export PATH="$HOME/.local/bin:$HOME/.go/bin:$PATH"
 
 # Icon and Desktop app recognition for QuickShell and other launchers (Flatpak)
@@ -11,6 +13,9 @@ export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/var/lib/fla
 # ===== OH-MY-ZSH CONFIGURATION =====
 ZSH_THEME="robbyrussell"
 plugins=(git)
+ZSH_DISABLE_COMPFIX="true"
+DISABLE_UNTRACKED_FILES_DIRTY="true"
+zstyle ':omz:update' mode disabled
 
 # Load Oh My ZSH if the entry script exists
 if [ -f "$ZSH/oh-my-zsh.sh" ]; then
@@ -19,10 +24,10 @@ fi
 
 
 # ===== ALIASES =====
-# Use exa/eza for `ls` if available
-if command -v exa &>/dev/null; then
+# Use eza/exa for `ls` if available
+if command -v eza &>/dev/null; then
     alias ls="eza -l"
-elif command -v eza &>/dev/null; then
+elif command -v exa &>/dev/null; then
     alias ls="exa -l"
 else
     alias ls="ls -l"
@@ -73,11 +78,13 @@ backup_pkgs() {
 y() {
     local tmp
     tmp="$(mktemp -t "yazi-cwd.XXXXXX")" || return 1
+    trap 'rm -f -- "$tmp"' EXIT INT TERM
     yazi "$@" --cwd-file="$tmp"
     if cwd="$(cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
         cd -- "$cwd"
     fi
     rm -f -- "$tmp"
+    trap - EXIT INT TERM
 }
 
 # Custom workspace layout for AutoTask project
@@ -88,13 +95,13 @@ clubed() {
     
     command -v google-chrome &>/dev/null && chrome_cmd="google-chrome"
 
-    kitty --directory "$autotask_dir" &>/dev/null &
+    kitty -1 --directory "$autotask_dir" &>/dev/null &
 
     if command -v hyprctl &>/dev/null; then
-        hyprctl dispatch exec "[workspace 3] kitty --directory $autotask_dir agy" &>/dev/null
+        hyprctl dispatch exec "[workspace 3] kitty -1 --directory $autotask_dir agy" &>/dev/null
         hyprctl dispatch exec "[workspace 5] $chrome_cmd http://localhost:3000/" &>/dev/null
     else
-        kitty --directory "$autotask_dir" agy &>/dev/null &
+        kitty -1 --directory "$autotask_dir" agy &>/dev/null &
         "$chrome_cmd" http://localhost:3000/ &>/dev/null &
     fi
 

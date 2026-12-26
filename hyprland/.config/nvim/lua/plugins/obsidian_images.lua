@@ -3,19 +3,26 @@ local M = {}
 -- Ruta de la carpeta de Anexos en tu bóveda de Obsidian
 local ANEXOS_PATH = vim.fn.expand("~/Documents/Obsidian/Obsidian/Capa 1 - 🗑️ Archivo/Anexos")
 
+local dir_ensured = false
+
 ---Asegura que el directorio de anexos existe
 local function ensure_anexos_dir()
+  if dir_ensured then
+    return
+  end
   if vim.fn.isdirectory(ANEXOS_PATH) == 0 then
     vim.fn.mkdir(ANEXOS_PATH, "p")
   end
+  dir_ensured = true
 end
 
 ---Genera un nombre de archivo único con el formato de timestamp de Obsidian
+---@param ext? string
 ---@return string filename, string full_path
-local function generate_image_filename()
+local function generate_image_filename(ext)
   ensure_anexos_dir()
   local timestamp = os.date("%Y%m%d%H%M%S")
-  local filename = string.format("Pasted image %s.png", timestamp)
+  local filename = string.format("Pasted image %s.%s", timestamp, ext or "png")
   local full_path = ANEXOS_PATH .. "/" .. filename
   return filename, full_path
 end
@@ -41,13 +48,13 @@ end
 
 ---Pega la imagen desde el portapapeles (Wayland / wl-paste)
 function M.paste_image()
-  local filename, full_path = generate_image_filename()
-
+  local ext = "png"
   -- Ejecutar wl-paste para obtener los bytes de la imagen
   local proc = vim.system({ "wl-paste", "--type", "image/png" }, { text = false }):wait()
 
   if proc.code ~= 0 or not proc.stdout or #proc.stdout == 0 then
     -- Intentar también con JPEG si no es PNG
+    ext = "jpg"
     proc = vim.system({ "wl-paste", "--type", "image/jpeg" }, { text = false }):wait()
   end
 
@@ -55,6 +62,8 @@ function M.paste_image()
     vim.notify("No se encontró ninguna imagen en el portapapeles.", vim.log.levels.WARN)
     return
   end
+
+  local filename, full_path = generate_image_filename(ext)
 
   local file = io.open(full_path, "wb")
   if not file then

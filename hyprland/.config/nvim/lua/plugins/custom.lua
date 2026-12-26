@@ -1,49 +1,63 @@
-local function get_matugen_colors()
-    local path = vim.fn.expand("~/.local/state/quickshell/user/generated/colors.json")
-    local f = io.open(path, "r")
-    if not f then return nil end
-    local content = f:read("*a")
-    f:close()
-    local ok, parsed = pcall(vim.fn.json_decode, content)
-    if not ok then return nil end
-    return parsed
-end
+local matugen_path = vim.fn.expand("~/.local/state/quickshell/user/generated/colors.json")
+local last_matugen_mtime = nil
 
-local function get_overrides()
-    local matugen = get_matugen_colors()
-    if not matugen then return {} end
-
-    return {
-        mocha = {
-            base = matugen.background,
-            mantle = matugen.surface,
-            crust = matugen.surface_dim,
-            text = matugen.on_surface,
-            subtext1 = matugen.on_surface_variant,
-            subtext0 = matugen.on_surface_variant,
-            overlay2 = matugen.outline,
-            overlay1 = matugen.outline_variant,
-            overlay0 = matugen.surface_variant,
-            surface2 = matugen.surface_container_highest,
-            surface1 = matugen.surface_container_high,
-            surface0 = matugen.surface_container,
-            blue = matugen.primary,
-            lavender = matugen.primary_fixed,
-            sapphire = matugen.secondary_fixed,
-            sky = matugen.secondary_fixed_dim,
-            teal = matugen.tertiary_fixed,
-            green = matugen.tertiary,
-            yellow = matugen.primary_fixed_dim,
-            peach = matugen.secondary,
-            maroon = matugen.error_container,
-            red = matugen.error,
-            mauve = matugen.primary_container,
-            pink = matugen.tertiary_container,
-            flamingo = matugen.tertiary_fixed_dim,
-            rosewater = matugen.on_primary_container,
-        }
+local function apply_transparency()
+    local transparent_hls = {
+        "Normal", "NormalNC", "LineNr", "SignColumn", "EndOfBuffer",
+        "NeoTreeNormal", "NeoTreeNormalNC", "TelescopeNormal", "TelescopeBorder",
     }
+    for _, hl in ipairs(transparent_hls) do
+        vim.api.nvim_set_hl(0, hl, { bg = "NONE", ctermbg = "NONE" })
+    end
 end
+
+local function apply_matugen_theme(force)
+    local stat = vim.uv.fs_stat(matugen_path)
+    if stat then
+        local mtime = stat.mtime and stat.mtime.sec or nil
+        if not force and mtime ~= nil and mtime == last_matugen_mtime then
+            return true
+        end
+        local f = io.open(matugen_path, "r")
+        if f then
+            local content = f:read("*a")
+            f:close()
+            local ok, parsed = pcall(vim.json.decode, content)
+            if ok and type(parsed) == "table" then
+                require("mini.base16").setup({
+                    palette = {
+                        base00 = parsed.background,
+                        base01 = parsed.surface,
+                        base02 = parsed.surface_variant,
+                        base03 = parsed.outline,
+                        base04 = parsed.on_surface_variant,
+                        base05 = parsed.on_surface,
+                        base06 = parsed.primary_fixed_dim,
+                        base07 = parsed.primary,
+                        base08 = parsed.error,
+                        base09 = parsed.tertiary,
+                        base0A = parsed.secondary,
+                        base0B = parsed.primary,
+                        base0C = parsed.secondary_fixed_dim,
+                        base0D = parsed.primary_fixed,
+                        base0E = parsed.tertiary_fixed,
+                        base0F = parsed.error_container,
+                    },
+                })
+                apply_transparency()
+                last_matugen_mtime = mtime
+                return true
+            end
+        end
+    end
+
+    require("mini.base16").setup({
+        palette = require("mini.base16").mini_palette("#112233", "#ffffff"),
+    })
+    return false
+end
+
+_G.ApplyMatugenTheme = apply_matugen_theme
 
 return {
     {
@@ -51,51 +65,7 @@ return {
         lazy = false,
         priority = 1000,
         config = function()
-            local path = vim.fn.expand("~/.local/state/quickshell/user/generated/colors.json")
-            local f = io.open(path, "r")
-            if f then
-                local content = f:read("*a")
-                f:close()
-                local ok, parsed = pcall(vim.fn.json_decode, content)
-                if ok and parsed then
-                    require("mini.base16").setup({
-                        palette = {
-                            base00 = parsed.background,
-                            base01 = parsed.surface,
-                            base02 = parsed.surface_variant,
-                            base03 = parsed.outline,
-                            base04 = parsed.on_surface_variant,
-                            base05 = parsed.on_surface,
-                            base06 = parsed.primary_fixed_dim,
-                            base07 = parsed.primary,
-                            base08 = parsed.error,
-                            base09 = parsed.tertiary,
-                            base0A = parsed.secondary,
-                            base0B = parsed.primary,
-                            base0C = parsed.secondary_fixed_dim,
-                            base0D = parsed.primary_fixed,
-                            base0E = parsed.tertiary_fixed,
-                            base0F = parsed.error_container,
-                        }
-                    })
-                    
-                    -- Make background transparent
-                    local transparent_hls = {
-                        "Normal", "NormalNC", "LineNr", "SignColumn", "EndOfBuffer",
-                        "NeoTreeNormal", "NeoTreeNormalNC", "TelescopeNormal", "TelescopeBorder"
-                    }
-                    for _, hl in ipairs(transparent_hls) do
-                        vim.api.nvim_set_hl(0, hl, { bg = "NONE", ctermbg = "NONE" })
-                    end
-                    
-                    return
-                end
-            end
-            
-            -- Fallback if not found
-            require("mini.base16").setup({
-                palette = require("mini.base16").mini_palette("#112233", "#ffffff")
-            })
+            apply_matugen_theme(true)
         end,
     },
 
@@ -125,4 +95,3 @@ return {
         },
     },
 }
-

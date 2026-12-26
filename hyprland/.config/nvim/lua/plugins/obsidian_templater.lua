@@ -4,12 +4,19 @@ local M = {}
 local VAULT_PATH = vim.fn.expand("~/Documents/Obsidian")
 local TEMPLATES_PATH = vim.fn.expand("~/Documents/Obsidian/Obsidian/Capa 99 - 🍌 Meta/Capa 99.1 - 🧱 PLANTILLAS")
 
+local strftime_cache = {}
+local templates_cache = { mtime_sig = nil, list = nil }
+
 ---Convierte formatos de fecha de Moment.js (utilizados por Templater) a strftime
 ---@param fmt string|nil
 ---@return string
 local function moment_to_strftime(fmt)
   if not fmt or fmt == "" then
     return "%Y-%m-%d"
+  end
+  local cached = strftime_cache[fmt]
+  if cached then
+    return cached
   end
   local s = fmt
   s = s:gsub("YYYY", "%%Y")
@@ -27,6 +34,7 @@ local function moment_to_strftime(fmt)
   s = s:gsub("ss", "%%S")
   s = s:gsub("A", "%%p")
   s = s:gsub("a", "%%p")
+  strftime_cache[fmt] = s
   return s
 end
 
@@ -140,9 +148,32 @@ function M.eval_template(content, ctx)
   return lines, cursor_pos
 end
 
----Escanea recursivamente la carpeta de plantillas
+---Escanea recursivamente la carpeta de plantillas (con caché por mtime de directorios)
 ---@return table[]
 function M.get_templates()
+  local root_stat = vim.uv.fs_stat(TEMPLATES_PATH)
+  local parts = { root_stat and tostring(root_stat.mtime.sec) or "0" }
+
+  local function collect_dir_mtimes(dir)
+    local handle = vim.uv.fs_scandir(dir)
+    if not handle then return end
+    while true do
+      local name, type = vim.uv.fs_scandir_next(handle)
+      if not name then break end
+      if type == "directory" then
+        local full_path = dir .. "/" .. name
+        local st = vim.uv.fs_stat(full_path)
+        parts[#parts + 1] = name .. ":" .. (st and tostring(st.mtime.sec) or "0")
+        collect_dir_mtimes(full_path)
+      end
+    end
+  end
+  collect_dir_mtimes(TEMPLATES_PATH)
+  local sig = table.concat(parts, "|")
+  if templates_cache.mtime_sig == sig and templates_cache.list then
+    return templates_cache.list
+  end
+
   local templates = {}
   local scan_dir
   scan_dir = function(dir, prefix)
@@ -180,6 +211,8 @@ function M.get_templates()
     return a.display_name < b.display_name
   end)
 
+  templates_cache.mtime_sig = sig
+  templates_cache.list = templates
   return templates
 end
 
