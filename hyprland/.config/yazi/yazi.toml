@@ -74,11 +74,17 @@ nds = [
 apolo = [
 	{ run = 'apolo process "$@"', block = true, desc = "Tag & organize with Apolo" },
 ]
+epub = [
+	{ run = "mupdf %s1",        orphan = true, desc = "MuPDF" },
+	{ run = "ebook-viewer %s1", orphan = true, desc = "Calibre E-book Viewer" },
+]
 
 [open]
 rules = [
 	# Folder
 	{ url = "*/", use = [ "edit", "open", "reveal" ] },
+	# E-books
+	{ url = "*.epub", use = [ "epub", "reveal" ] },
 	# Text
 	{ mime = "text/*", use = [ "edit", "reveal" ] },
 	# Image
@@ -147,12 +153,18 @@ preloaders = [
 	{ mime = "video/*", run = "video" },
 	# PDF
 	{ mime = "application/pdf", run = "pdf" },
+	# E-books
+	{ url = "*.epub", run = "epub" },
 	# Font
 	{ mime = "font/*", run = "font" },
 	{ mime = "application/ms-opentype", run = "font" },
 ]
 previewers = [
 	{ url = "*/", run = "folder" },
+	# Jupyter Notebooks
+	{ url = "*.ipynb", run = "ipynb" },
+	# E-books
+	{ url = "*.epub", run = "epub" },
 	# Code
 	{ mime = "text/*", run = "code" },
 	{ mime = "application/{mbox,javascript,wine-extension-ini}", run = "code" },
