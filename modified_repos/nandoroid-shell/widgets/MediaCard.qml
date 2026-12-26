@@ -22,6 +22,10 @@ Rectangle {
 
     property bool showVisualizer: true
     property bool isLockscreen: false
+    // On lockscreen, wavy is only enabled if the big lockWave visualizer is active;
+    // also flat when GameMode is active to reduce GPU load.
+    property bool isLockWaveActive: false
+    readonly property bool _useFlat: GameMode.active || (isLockscreen && !isLockWaveActive)
     // Effective shown-state for the wavy progress bar. When false, the WavyLine
     // Canvas + its 60fps FrameAnimation are destroyed (no off-screen repaint).
     // Defaults to `visible` (correct for hosts that actually toggle visibility),
@@ -47,7 +51,7 @@ Rectangle {
 
     // --- Cava Lifecycle Management ---
     property bool _cavaActive: false
-    readonly property bool shouldVisualize: root.wavyVisible && MprisController.isPlaying && root.showVisualizer
+    readonly property bool shouldVisualize: root.wavyVisible && MprisController.isPlaying && root.showVisualizer && !GameMode.active
     onShouldVisualizeChanged: {
         if (shouldVisualize && !_cavaActive) {
             CavaService.refCount++;
@@ -87,7 +91,7 @@ Rectangle {
             layer.enabled: true
             layer.effect: GaussianBlur {
                 radius: 64 * Appearance.effectiveScale
-                samples: Math.round(48 * Appearance.effectiveScale)
+                samples: Math.round(16 * Appearance.effectiveScale)
                 cached: true
             }
 
@@ -281,12 +285,12 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 14 * Appearance.effectiveScale
                     handleMargins: 0 
-                    configuration: StyledSlider.Configuration.Wavy
+                    configuration: root._useFlat ? StyledSlider.Configuration.X0 : StyledSlider.Configuration.Wavy
                     stopIndicatorValues: []
                     animateValue: false
-                    wavyVisible: root.wavyVisible
+                    wavyVisible: root.wavyVisible && !root._useFlat
                     value: (MprisController.length > 0 ? (MprisController.position / MprisController.length) : 0) || 0
-                    wavy: MprisController.isPlaying
+                    wavy: root._useFlat ? false : MprisController.isPlaying
                     highlightColor: root.effectivePrimary
                     trackColor: root.effectiveSecondaryContainer
                     handleColor: root.effectivePrimary

@@ -4,7 +4,10 @@ notified_100=false
 notified_20=false
 notified_10=false
 
-bat_path=$(ls -d /sys/class/power_supply/BAT* | head -n 1)
+bat_path=""
+for p in /sys/class/power_supply/BAT*; do
+  [ -d "$p" ] && { bat_path="$p"; break; }
+done
 
 if [ -z "$bat_path" ]; then
   echo "No se encontró ninguna batería."
@@ -12,8 +15,8 @@ if [ -z "$bat_path" ]; then
 fi
 
 while true; do
-  nivel=$(cat "$bat_path/capacity")
-  estado=$(cat "$bat_path/status")
+  read -r nivel < "$bat_path/capacity"
+  read -r estado < "$bat_path/status"
 
   if [ "$estado" = "Charging" ] || [ "$estado" = "Full" ]; then
     notified_20=false

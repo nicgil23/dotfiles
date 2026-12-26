@@ -88,6 +88,40 @@ Singleton {
     property bool isLow: available && (percentage <= Config.options.battery.low / 100)
     property bool isCritical: available && (percentage <= Config.options.battery.critical / 100)
 
+    // Reactive threshold notifications (replaces battery-notifier.sh polling loop)
+    property bool _notified100: false
+    property bool _notified20: false
+    property bool _notified10: false
+
+    function _checkNotifications() {
+        if (!root.available || !Config.ready) return;
+        const pct = Math.round(root.percentage * 100);
+        if (root.isCharging || root.chargeState == UPowerDeviceState.FullyCharged) {
+            root._notified20 = false;
+            root._notified10 = false;
+            if (pct >= 100 && !root._notified100) {
+                root._notified100 = true;
+                Quickshell.execDetached(["notify-send", "-i", "battery-full-charged", "-u", "normal", "Batería", "La batería está al 100%."]);
+            }
+        } else if (!root.isPluggedIn) {
+            root._notified100 = false;
+            const crit = Config.options.battery.critical ?? 10;
+            const low = Config.options.battery.low ?? 20;
+            if (pct <= crit && !root._notified10) {
+                root._notified10 = true;
+                root._notified20 = true;
+                Quickshell.execDetached(["notify-send", "-i", "battery-empty", "-u", "critical", "Batería muy baja", `Queda un ${pct}% de batería.`]);
+            } else if (pct <= low && !root._notified20) {
+                root._notified20 = true;
+                Quickshell.execDetached(["notify-send", "-i", "battery-low", "-u", "normal", "Batería baja", `Queda un ${pct}% de batería.`]);
+            }
+        }
+    }
+
+    onPercentageChanged: _checkNotifications()
+    onIsPluggedInChanged: _checkNotifications()
+    onChargeStateChanged: _checkNotifications()
+
     // Material symbol for status bar
     property string materialSymbol: {
         if (!available) return "battery_unknown";

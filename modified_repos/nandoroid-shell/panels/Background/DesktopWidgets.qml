@@ -122,7 +122,7 @@ Variants {
 
         // ── Desktop Visualizer State ──
         readonly property bool _showVisualizer: {
-            return Config.ready && Config.options.appearance.background.showCava;
+            return Config.ready && Config.options.appearance.background.showCava && !GameMode.active;
         }
         property bool _cavaActive: false
         on_ShowVisualizerChanged: {

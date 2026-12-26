@@ -17,8 +17,11 @@ import Quickshell.Hyprland
 Scope {
     id: scope
 
+    property var focusedScreen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
+
     PanelWindow {
         id: popupWindow
+        screen: scope.focusedScreen
         visible: Notifications.popupList.length > 0 && !GlobalStates.screenLocked
 
         WlrLayershell.namespace: "nandoroid:notificationPopup"

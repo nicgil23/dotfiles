@@ -206,7 +206,7 @@ MouseArea {
 
     // ── Cava Service Ref Counting ──
     property bool _cavaActive: false
-    readonly property bool shouldVisualize: root.visible && (Config.ready && Config.options.lock.showCava)
+    readonly property bool shouldVisualize: root.visible && (Config.ready && Config.options.lock.showCava) && !GameMode.active
     onShouldVisualizeChanged: {
         if (shouldVisualize && !_cavaActive) {
             CavaService.refCount++;
@@ -991,6 +991,7 @@ MouseArea {
             visible: lockMediaPanel.isFull
             sourceComponent: MediaCard {
                 radius: Appearance.rounding.button
+                isLockWaveActive: root.shouldVisualize
             }
         }
     }

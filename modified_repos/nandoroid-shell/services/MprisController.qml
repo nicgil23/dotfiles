@@ -102,13 +102,31 @@ Singleton {
 
         const url = activePlayer.trackArtUrl
         if (url.startsWith("file://")) {
-            const localPath = Functions.FileUtils.trimFileProtocol(url)
-            const localKey = localPath + "|" + root.trackTitle + "|" + root.trackArtist
-            if (localKey === root._lastLocalArtKey && _artDownloaded) return;
-            _lastLocalArtKey = localKey
-            _activeArtPath = localPath
-            _cacheBuster = Date.now()
-            _artDownloaded = true
+            const localPath = Functions.FileUtils.trimFileProtocol(url).split("?")[0]
+            if (localPath.startsWith(_artDownloadLocation)) {
+                _activeArtPath = localPath
+                _cacheBuster = 0
+                _artDownloaded = true
+            } else {
+                // Copy transient local art files (e.g. /tmp from browsers) into stable cache
+                const localKey = localPath + "|" + root.trackTitle + "|" + root.trackArtist
+                const dest = `${_artDownloadLocation}/${Qt.md5(localKey)}`
+                if (_downloadedArtSet[dest] && localKey === root._lastLocalArtKey && _artDownloaded) return;
+                _lastLocalArtKey = localKey
+                if (_downloadedArtSet[dest]) {
+                    _activeArtPath = dest
+                    _cacheBuster = 0
+                    _artDownloaded = true
+                    return;
+                }
+                _artDownloaded = false
+                _activeArtPath = dest
+                _pendingUrl = `file://${localPath}`
+                _pendingDest = dest
+                if (!coverArtDownloader.running) {
+                    startNextDownload()
+                }
+            }
         } else {
             let dest = `${_artDownloadLocation}/${Qt.md5(url)}`
             if (_activeArtPath === dest && _artDownloaded) return;
@@ -143,7 +161,12 @@ Singleton {
         }
 
         coverArtDownloader._currentDest = _pendingDest;
-        coverArtDownloader.exec(["sh", "-c", '[ -s "$2" ] || curl -sSL "$1" -o "$2" > /dev/null 2>&1', "sh", _pendingUrl, _pendingDest]);
+        if (_pendingUrl.startsWith("file://")) {
+            const srcPath = Functions.FileUtils.trimFileProtocol(_pendingUrl);
+            coverArtDownloader.exec(["sh", "-c", '[ -s "$2" ] || cp -f "$1" "$2" > /dev/null 2>&1', "sh", srcPath, _pendingDest]);
+        } else {
+            coverArtDownloader.exec(["sh", "-c", '[ -s "$2" ] || curl -sSL --connect-timeout 5 --max-time 20 "$1" -o "$2" > /dev/null 2>&1', "sh", _pendingUrl, _pendingDest]);
+        }
         _pendingUrl = "" 
     }
 
@@ -153,10 +176,14 @@ Singleton {
         onExited: (exitCode, exitStatus) => {
             if (exitCode === 0 && _currentDest !== "") {
                 root._downloadedArtSet[_currentDest] = true;
-            }
-            if (root._activeArtPath !== "") {
-                root._cacheBuster = 0;
-                root._artDownloaded = true;
+                if (root._activeArtPath !== "") {
+                    root._cacheBuster = 0;
+                    root._artDownloaded = true;
+                }
+            } else if (root._activeArtPath === _currentDest && _currentDest !== "") {
+                // Copy/download failed: don't advertise an unusable path
+                root._artDownloaded = false;
+                root._activeArtPath = "";
             }
             if (root._pendingUrl !== "") {
                 root.startNextDownload();

@@ -33,7 +33,10 @@ Singleton {
 
     readonly property bool fullscreenActive: {
         if (!activeWorkspace) return false;
-        return windowList.some(win => win.workspace.id === activeWorkspace.id && (win.fullscreen || win.fullscreenClient !== 0));
+        return windowList.some(win => {
+            if (win.workspace.id !== activeWorkspace.id) return false;
+            return (win.fullscreen ?? 0) >= 2 || (win.fullscreenClient ?? 0) >= 2;
+        });
     }
 
     function updateWindowList() { getClients.running = true; }
@@ -62,6 +65,16 @@ Singleton {
     Timer { id: workspaceUpdateTimer; interval: 200; repeat: false; onTriggered: updateWorkspaces() }
     Timer { id: monitorUpdateTimer; interval: 1000; repeat: false; onTriggered: updateMonitors() }
     Timer { id: activeWinUpdateTimer; interval: 150; repeat: false; onTriggered: updateActiveWindow() }
+
+    // Leading + trailing debounce: react instantly on the first event,
+    // coalesce follow-up bursts into one trailing refresh
+    function refreshWindowsSmart() {
+        if (windowUpdateTimer.running) {
+            windowUpdateTimer.restart();
+        } else {
+            updateWindowList();
+        }
+    }
 
     Process {
         id: layoutProc
@@ -234,7 +247,7 @@ Singleton {
                 // Handled in-place by windowtitlev2 without spawning hyprctl clients -j
                 return;
             } else if (["openwindow", "closewindow", "movewindow", "fullscreen", "changefloatingmode"].includes(name)) {
-                windowUpdateTimer.restart();
+                refreshWindowsSmart();
             } else if (name === "monitoradded" || name === "monitorremoved") {
                 monitorUpdateTimer.restart();
             } else if (name === "activelayout") {
@@ -247,9 +260,11 @@ Singleton {
                 var temp = Object.assign({}, root.monitorSpecialWorkspace);
                 temp[monName] = specialName.replace("special:", "").trim();
                 root.monitorSpecialWorkspace = temp;
+                refreshWindowsSmart();
             } else {
                 // Fallback for other events
                 refreshTimer.restart();
+                refreshWindowsSmart();
             }
         }
     }
