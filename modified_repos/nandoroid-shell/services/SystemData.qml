@@ -75,6 +75,7 @@ Singleton {
     property string uptime: ""
     
     // List of objects: { mount: string, usage: real, total: real, used: real }
+    signal diskStatsUpdated()
     property ListModel diskStats: ListModel {}
     property real primaryDiskUsage: 0
     
@@ -113,7 +114,10 @@ Singleton {
     readonly property bool isProcessesTabActive: isMonitorActive && GlobalStates.systemMonitorIndex === 2
     
     readonly property bool showSpeed: Config.options.bar ? Config.options.bar.show_network_speed : false
-    readonly property bool showSystemMonitorOnStatusBar: Config.ready && Config.options.statusBar ? (Config.options.statusBar.systemMonitorPosition !== "hidden") : false
+    readonly property bool showSystemMonitorOnStatusBar: Config.ready && Config.options.statusBar
+        ? ((Config.options.statusBar.leftModules || []).includes("systemMonitor")
+           || (Config.options.statusBar.rightModules || []).includes("systemMonitor"))
+        : false
     readonly property bool isDesktopWidgetVisible: Config.ready && Config.options.appearance.systemMonitor ? (Config.options.appearance.systemMonitor.showOnDesktop && !GlobalStates.screenLocked) : false
     
     readonly property bool isAnyPanelOpen: isMonitorActive || isQuickSettingsOpen || isDesktopWidgetVisible || (!isFullscreen && (showSpeed || showSystemMonitorOnStatusBar))
@@ -312,6 +316,7 @@ Singleton {
                     });
                 }
                 root.primaryDiskUsage = root.diskStats.count > 0 ? root.diskStats.get(0).usage : 0;
+                root.diskStatsUpdated();
             }
         }
     }
@@ -544,6 +549,12 @@ Singleton {
         target: GlobalStates
         function onSystemMonitorOpenChanged() {
             if (GlobalStates.systemMonitorOpen) {
+                root._diskTickOffset = cycleCount;
+                root.update();
+            }
+        }
+        function onQuickSettingsOpenChanged() {
+            if (GlobalStates.quickSettingsOpen) {
                 root._diskTickOffset = cycleCount;
                 root.update();
             }

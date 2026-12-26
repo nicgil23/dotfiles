@@ -96,10 +96,9 @@ Item {
             appToplevel: appData
             appListRoot: root
             pointingHandCursor: true
-            index: index
             dockTopInset: root.buttonPadding
             dockBottomInset: root.buttonPadding
-            height: parent.height
+            height: parent ? parent.height : 0
             altAction: (event) => {
                 const pos = appButton.mapToItem(null, event.x, event.y);
                 root.requestContextMenu(appData, pos.x, pos.y);

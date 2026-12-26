@@ -53,7 +53,7 @@ Variants {
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottom: parent.bottom
       implicitWidth: qaLoader.item ? qaLoader.item.implicitWidth : 0
-      implicitHeight: qaLoader.item ? qaLoader.item.implicitHeight : 0
+      implicitHeight: qaLoader.item ? qaLoader.item.implicitHeight : 72 * Appearance.effectiveScale
       anchors.bottomMargin: panelWindow.isOpen ? 0 : -implicitHeight
       opacity: panelWindow.isOpen ? 1 : 0
 
@@ -69,6 +69,7 @@ Variants {
         anchors.fill: parent
         active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
         asynchronous: false
+        onLoaded: if (panelWindow.isOpen && item) item.forceActiveFocus()
         sourceComponent: QuickActionsContent {
           onClosed: GlobalStates.quickActionsOpen = false
         }

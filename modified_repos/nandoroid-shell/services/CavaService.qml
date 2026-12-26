@@ -15,6 +15,7 @@ Singleton {
     property int refCount: 0
     property bool cavaAvailable: true
     property bool pausedBySystem: false
+    property bool _restarting: false
 
     onRefCountChanged: {
         if (refCount < 0) refCount = 0;
@@ -30,8 +31,8 @@ Singleton {
     function restart() {
         root.updateCavaConfig();
         if (cavaProcess.running) {
-            cavaProcess.running = false;
-            Qt.callLater(() => { cavaProcess.running = true; });
+            root._restarting = true;
+            Qt.callLater(() => { root._restarting = false; });
         }
     }
 
@@ -106,7 +107,7 @@ monstercat=1
     Process {
         id: cavaProcess
         // Directly call cava with config file - more stable than bash pipe
-        running: root.cavaAvailable && root.refCount > 0 && !root.pausedBySystem
+        running: root.cavaAvailable && root.refCount > 0 && !root.pausedBySystem && !root._restarting
         command: ["cava", "-p", "/tmp/nandoroid_cava.conf"]
 
         onRunningChanged: {

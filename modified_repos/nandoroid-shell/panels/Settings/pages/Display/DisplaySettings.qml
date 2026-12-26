@@ -339,7 +339,7 @@ Item {
                                     Layout.alignment: Qt.AlignCenter
                                     text: index === 0 ? "home" : "monitor"
                                     iconSize: Math.min(24 * Appearance.effectiveScale, monRect.height * 0.4)
-                                    color: root.currentMonitorIndex === index ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                                    color: root.currentMonitorIndex === index ? Appearance.colors.colOnPrimary : Appearance.m3colors.m3onSurface
                                 }
                                 StyledText {
                                     text: index === 0 ? "Main" : "" + (index + 1)
@@ -347,7 +347,7 @@ Item {
                                     horizontalAlignment: Text.AlignHCenter
                                     font.pixelSize: Math.round(10 * Appearance.effectiveScale)
                                     font.weight: Font.Black
-                                    color: root.currentMonitorIndex === index ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                                    color: root.currentMonitorIndex === index ? Appearance.colors.colOnPrimary : Appearance.m3colors.m3onSurface
                                     visible: monRect.height > 25 * Appearance.effectiveScale
                                 }
                             }

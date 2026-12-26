@@ -23,8 +23,29 @@ Singleton {
     property list<QtObject> list: []
     property var activePopup: null
     property var popupList: list.filter(n => n.popup) // Still used for sidebar/history logic
+    property int mode: 0 // 0=Normal, 1=Silent, 2=DND
     property bool silent: false
     property int idOffset: 0
+
+    onModeChanged: {
+        if (mode === 2 && !silent) silent = true;
+        if (mode !== 2 && silent) silent = false;
+        if (Config.ready && Config.options.system) Config.options.system.notificationMode = mode;
+    }
+
+    Connections {
+        target: Config
+        function onReadyChanged() {
+            if (!Config.ready || !Config.options.system) return;
+            if (Config.options.system.notificationMode !== undefined)
+                root.mode = Config.options.system.notificationMode;
+        }
+    }
+
+    onSilentChanged: {
+        if (silent && mode !== 2) mode = 2;
+        if (!silent && mode === 2) mode = 0;
+    }
 
     onListChanged: if (list.length === 0) activePopup = null;
 
@@ -242,6 +263,14 @@ Singleton {
             if (!root.silent && !isKdeTransferNotif) {
                 newNotif.popup = true;
                 root.activePopup = newNotif;
+                if (root.mode === 0) {
+                    const customSound = (Config.ready && Config.options.sounds) ? (Config.options.sounds.notification || "") : "";
+                    if (customSound !== "") {
+                        Quickshell.execDetached(["ffplay", "-nodisp", "-autoexit", customSound]);
+                    } else {
+                        Audio.playSystemSound("message");
+                    }
+                }
                 if (notification.expireTimeout !== 0) {
                     newNotif.timer = notifTimerComponent.createObject(root, {
                         "notificationId": newNotif.notificationId,
@@ -304,6 +333,26 @@ Singleton {
             if (root.activePopup && root.activePopup.notificationId === id) {
                 root.activePopup = null;
             }
+        }
+    }
+
+    function cancelTimeout(id) {
+        const notif = root.list.find(n => n.notificationId === id);
+        if (notif && notif.timer) {
+            notif.timer.stop();
+        }
+    }
+
+    function restartTimeout(id) {
+        const notif = root.list.find(n => n.notificationId === id);
+        if (!notif || !notif.popup) return;
+        if (notif.timer) {
+            notif.timer.restart();
+        } else {
+            notif.timer = notifTimerComponent.createObject(root, {
+                "notificationId": notif.notificationId,
+                "interval": Config.options.notifications.timeout_ms
+            });
         }
     }
 
@@ -425,6 +474,9 @@ Singleton {
 
     // ── Persistent storage ──
     Component.onCompleted: {
+        if (Config.ready && Config.options.system && Config.options.system.notificationMode !== undefined) {
+            root.mode = Config.options.system.notificationMode;
+        }
         if (Config.ready && Config.options.notifications.clearOnStartup) {
             root.list = [];
             root.unread = 0;

@@ -24,11 +24,27 @@ Singleton {
         _setDnd(shouldBeDnd);
     }
 
+    property int _preFocusMode: 0
+    property bool _focusTookDnd: false
+
     function _setDnd(value) {
-        Notifications.silent = value;
-        root.dndActive = value;
+        if (value) {
+            if (!root._focusTookDnd) {
+                root._preFocusMode = Notifications.mode !== 2 ? Notifications.mode : 0;
+                root._focusTookDnd = true;
+            }
+            if (Notifications.mode !== 2) Notifications.mode = 2;
+        } else {
+            if (root._focusTookDnd) {
+                Notifications.mode = root._preFocusMode;
+                root._focusTookDnd = false;
+            } else if (Notifications.mode === 2) {
+                Notifications.mode = 0;
+            }
+        }
+        root.dndActive = (Notifications.mode === 2);
         if (Config.ready && Config.options.system) {
-            Config.options.system.dndActive = value;
+            Config.options.system.dndActive = root.dndActive;
         }
     }
 
@@ -67,6 +83,18 @@ Singleton {
     Connections {
         target: ScheduleService
         function onEventsChanged() {
+            if (_ready && !_cycleGuard) {
+                _cycleGuard = true;
+                scheduleNext();
+                runAutomationCycle();
+                _cycleGuard = false;
+            }
+        }
+    }
+
+    Connections {
+        target: ReminderService
+        function onRemindersChanged() {
             if (_ready && !_cycleGuard) {
                 _cycleGuard = true;
                 scheduleNext();
@@ -208,6 +236,18 @@ Singleton {
             }
         }
 
+        // Reminder scheduling
+        for (let r of ReminderService.reminders) {
+            if (r.fired || !r.date || !r.time) continue;
+            const remDate = new Date(r.date + "T" + r.time);
+            if (isNaN(remDate.getTime())) continue;
+            if (remDate > now) {
+                nextMs = Math.min(nextMs, remDate.getTime() - now.getTime());
+            } else if ((now.getTime() - remDate.getTime()) <= 3600000) {
+                nextMs = Math.min(nextMs, 1000);
+            }
+        }
+
         if (nextMs < Infinity) {
             mainTimer.interval = Math.max(1000, nextMs);
             mainTimer.running = true;
@@ -343,6 +383,21 @@ Singleton {
             }
         }
 
+        // 8. Fire due reminders (within 1h window; silently mark older ones fired)
+        for (let r of ReminderService.reminders) {
+            if (r.fired || !r.date || !r.time) continue;
+            const remDate = new Date(r.date + "T" + r.time);
+            if (isNaN(remDate.getTime())) continue;
+            const elapsed = now.getTime() - remDate.getTime();
+            if (elapsed >= 0) {
+                if (elapsed <= 3600000) {
+                    const title = r.linkedTitle ? ("Reminder: " + r.linkedTitle) : "Reminder";
+                    root.sendNotification(title, r.text || r.time);
+                }
+                ReminderService.updateReminder(r.id, { fired: true, lastFiredDate: nowDateStr });
+            }
+        }
+
         // Apply DND State
         if (root.scheduleDndActive !== anyEventActive) {
             root.scheduleDndActive = anyEventActive;
@@ -408,7 +463,7 @@ Singleton {
 
     Component.onCompleted: {
         Qt.callLater(() => {
-            if (Config.ready && Config.options.system) {
+            if (Config.ready && Config.options.system && Config.options.system.notificationMode === undefined) {
                 Notifications.silent = Config.options.system.dndActive;
             }
             runAutomationCycle();

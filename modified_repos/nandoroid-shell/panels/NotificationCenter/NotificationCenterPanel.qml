@@ -67,11 +67,13 @@ Variants {
 
     Item {
       id: ncContent
+      property real _lastHeight: 400 * Appearance.effectiveScale
       width: panelWindow.width
-      implicitHeight: ncLoader.item ? ncLoader.item.implicitHeight : 0
+      implicitHeight: ncLoader.item ? ncLoader.item.implicitHeight : _lastHeight
       height: Math.min(panelWindow.height, ncContent.implicitHeight)
 
       Behavior on height {
+        enabled: panelWindow.visible
         NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
       }
 
@@ -80,9 +82,11 @@ Variants {
         x: panelWindow.isOpen ? 0 : (panelWindow.isCentered ? 0 : -ncContent.width - 40 * Appearance.effectiveScale)
         y: panelWindow.isOpen ? 0 : (panelWindow.isCentered ? -ncContent.height - 40 * Appearance.effectiveScale : 0)
         Behavior on x {
+          enabled: panelWindow.visible
           NumberAnimation { duration: 280; easing.bezierCurve: Appearance.animationCurves.standard }
         }
         Behavior on y {
+          enabled: panelWindow.visible
           NumberAnimation { duration: 280; easing.bezierCurve: Appearance.animationCurves.standard }
         }
       }
@@ -90,11 +94,21 @@ Variants {
       opacity: panelWindow.isOpen ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: 280 } }
 
+      Connections {
+        target: ncLoader.item
+        function onImplicitHeightChanged() {
+          if (ncLoader.item && ncLoader.item.implicitHeight > 0) {
+            ncContent._lastHeight = ncLoader.item.implicitHeight;
+          }
+        }
+      }
+
       Loader {
         id: ncLoader
         anchors.fill: parent
         active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
         asynchronous: false
+        onLoaded: if (item && item.implicitHeight > 0) ncContent._lastHeight = item.implicitHeight
         sourceComponent: NotificationCenterContent {
           onClosed: GlobalStates.notificationCenterOpen = false
         }

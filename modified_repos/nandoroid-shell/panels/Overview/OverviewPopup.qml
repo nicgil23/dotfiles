@@ -41,6 +41,12 @@ Variants {
             item: (GlobalStates.overviewOpen && isActive) ? fullMask : emptyMask
         }
 
+        Component.onCompleted: {
+            if (GlobalStates.overviewOpen) {
+                HyprlandData.updateAll();
+            }
+        }
+
         Connections {
             target: GlobalStates
             function onOverviewOpenChanged() {

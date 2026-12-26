@@ -75,7 +75,7 @@ Flickable {
                             text: "•  " + (Battery.isCharging ? "Charging" : (Battery.chargeState === 4 ? "Fully Charged" : "Discharging"))
                             font.pixelSize: Appearance.font.pixelSize.normal
                             font.weight: Font.Medium
-                            color: Battery.isCharging ? Appearance.colors.colSuccess : Appearance.colors.colSubtext
+                            color: Battery.isCharging ? Appearance.m3colors.m3success : Appearance.colors.colSubtext
                             Layout.alignment: Qt.AlignVCenter
                         }
                     }
@@ -125,7 +125,7 @@ Flickable {
                                 color: {
                                     if (Battery.isCritical && !Battery.isCharging) return Appearance.colors.colError;
                                     if (Battery.isLow && !Battery.isCharging) return Appearance.colors.colWarning;
-                                    if (Battery.isCharging) return Appearance.colors.colSuccess;
+                                    if (Battery.isCharging) return Appearance.m3colors.m3success;
                                     return Appearance.colors.colPrimary;
                                 }
 

@@ -92,10 +92,21 @@ Singleton {
     property bool _notified100: false
     property bool _notified20: false
     property bool _notified10: false
+    property bool _notifSeeded: false
 
     function _checkNotifications() {
-        if (!root.available || !Config.ready) return;
+        if (!root.available || !Config.ready || !root.batteryDevice || !root.batteryDevice.ready) return;
+        if (root.chargeState === UPowerDeviceState.Unknown) return;
         const pct = Math.round(root.percentage * 100);
+        const crit = Config.options.battery.critical ?? 10;
+        const low = Config.options.battery.low ?? 20;
+        if (!root._notifSeeded) {
+            root._notifSeeded = true;
+            root._notified100 = (pct >= 100);
+            root._notified20 = (pct <= low);
+            root._notified10 = (pct <= crit);
+            return;
+        }
         if (root.isCharging || root.chargeState == UPowerDeviceState.FullyCharged) {
             root._notified20 = false;
             root._notified10 = false;
@@ -103,10 +114,8 @@ Singleton {
                 root._notified100 = true;
                 Quickshell.execDetached(["notify-send", "-i", "battery-full-charged", "-u", "normal", "Batería", "La batería está al 100%."]);
             }
-        } else if (!root.isPluggedIn) {
+        } else if (root.chargeState === UPowerDeviceState.Discharging || root.chargeState === UPowerDeviceState.PendingDischarge) {
             root._notified100 = false;
-            const crit = Config.options.battery.critical ?? 10;
-            const low = Config.options.battery.low ?? 20;
             if (pct <= crit && !root._notified10) {
                 root._notified10 = true;
                 root._notified20 = true;
@@ -121,6 +130,11 @@ Singleton {
     onPercentageChanged: _checkNotifications()
     onIsPluggedInChanged: _checkNotifications()
     onChargeStateChanged: _checkNotifications()
+
+    Component.onCompleted: {
+        if (available) detailProc.running = true;
+        _checkNotifications();
+    }
 
     // Material symbol for status bar
     property string materialSymbol: {

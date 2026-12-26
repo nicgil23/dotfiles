@@ -46,6 +46,7 @@ Scope {
                 || GlobalStates.overviewOpen
                 || !!Notifications.activePopup
                 || GlobalStates.mediaNotchOpen
+                || GlobalStates.dropzoneNotchOpen
 
             onBarAreaHoveredChanged: {
                 if (barAreaHovered) {
@@ -65,7 +66,8 @@ Scope {
                 return swState[mon.name] !== undefined && swState[mon.name] !== "";
             }
 
-            property bool dropzoneWindowExpanded: GlobalStates.dropzoneNotchOpen
+            property bool dropzoneWindowExpanded: !isM3 && GlobalStates.dropzoneNotchOpen
+            onIsM3Changed: if (isM3) dropzoneWindowExpanded = false
             Timer {
                 id: dropzoneWindowDelayTimer
                 interval: 450
@@ -78,7 +80,7 @@ Scope {
             Connections {
                 target: GlobalStates
                 function onDropzoneNotchOpenChanged() {
-                    if (GlobalStates.dropzoneNotchOpen) {
+                    if (GlobalStates.dropzoneNotchOpen && !barWindow.isM3) {
                         barWindow.dropzoneWindowExpanded = true
                     } else {
                         dropzoneWindowDelayTimer.restart()
@@ -98,7 +100,7 @@ Scope {
 
             color: "transparent"
             implicitHeight: dropzoneWindowExpanded
-                ? Math.max(actualStatusBarHeight + 380 * Appearance.effectiveScale, modelData.height * 0.6)
+                ? Math.max(actualStatusBarHeight + 510 * Appearance.effectiveScale, modelData.height * 0.6)
                 : (actualStatusBarHeight + (showBackground ? cornerRadius : 0) + 32 * Appearance.effectiveScale)
 
             // Define clickable area mask
@@ -189,7 +191,7 @@ Scope {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: actualStatusBarHeight + (barWindow.showBackground ? barWindow.cornerRadius : 0) + 32 * Appearance.effectiveScale
-                    visible: barWindow.showBackground
+                    visible: barWindow.showBackground || barBg.y > -barBg.targetHeight
                     opacity: barBg.opacity
 
                     layer.enabled: true

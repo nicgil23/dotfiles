@@ -61,6 +61,12 @@ Rectangle {
             _cavaActive = false;
         }
     }
+    Component.onCompleted: {
+        if (shouldVisualize && !_cavaActive) {
+            CavaService.refCount++;
+            _cavaActive = true;
+        }
+    }
     Component.onDestruction: {
         if (_cavaActive) CavaService.refCount--;
     }
