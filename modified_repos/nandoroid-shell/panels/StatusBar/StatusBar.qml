@@ -97,7 +97,9 @@ Scope {
             }
 
             color: "transparent"
-            implicitHeight: Math.max(actualStatusBarHeight + 380 * Appearance.effectiveScale, modelData.height * 0.6)
+            implicitHeight: dropzoneWindowExpanded
+                ? Math.max(actualStatusBarHeight + 380 * Appearance.effectiveScale, modelData.height * 0.6)
+                : (actualStatusBarHeight + (showBackground ? cornerRadius : 0) + 32 * Appearance.effectiveScale)
 
             // Define clickable area mask
             mask: Region {
@@ -183,7 +185,10 @@ Scope {
                 // ── Background Layer ──
                 Item {
                     id: barBackgroundLayer
-                    anchors.fill: parent
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: actualStatusBarHeight + (barWindow.showBackground ? barWindow.cornerRadius : 0) + 32 * Appearance.effectiveScale
                     visible: barWindow.showBackground
                     opacity: barBg.opacity
 

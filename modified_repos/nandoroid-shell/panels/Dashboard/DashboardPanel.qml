@@ -70,8 +70,13 @@ Variants {
       }
     }
 
-    DashboardContent {
-      onClosed: GlobalStates.dashboardOpen = false
+    Loader {
+      anchors.fill: parent
+      active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
+      asynchronous: false
+      sourceComponent: DashboardContent {
+        onClosed: GlobalStates.dashboardOpen = false
+      }
     }
   }
 }

@@ -267,6 +267,15 @@ Singleton {
             spotlightOpen = false
             dashboardOpen = false
             sessionOpen = false
+        } else {
+            systemMonitorIndex = 0
+        }
+    }
+
+    onOnboardingOpenChanged: {
+        if (!onboardingOpen) {
+            if (Config.ready) Config.options.system.onboardingCompleted = true;
+            onboardingStep = 0;
         }
     }
 
@@ -309,7 +318,7 @@ Singleton {
             spotlightOpen = false
             dashboardOpen = false
             sessionOpen = false
-            systemMonitorOpen = false
+            // Keep settingsOpen and systemMonitorOpen alive when toggling overview
         }
     }
 
@@ -320,14 +329,13 @@ Singleton {
         launcherOpen = false
         spotlightOpen = false
         dashboardOpen = false
-        systemMonitorOpen = false
         sessionOpen = false
         overviewOpen = false
         mediaNotchOpen = false
         dropzoneNotchOpen = false
         trayOverflowOpen = false
         accentPickerOpen = false
-        // Note: settingsOpen, wallpaperSelectorOpen, and regionSelectorOpen are excluded
+        // Note: settingsOpen, systemMonitorOpen, wallpaperSelectorOpen, and regionSelectorOpen are excluded
     }
 
     function activateSettings() {

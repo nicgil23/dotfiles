@@ -70,12 +70,13 @@ Variants {
                 color: Functions.ColorUtils.applyAlpha("#000000", 0.45)
                 source: contentCard
                 opacity: contentCard.opacity
+                visible: contentCard.opacity > 0
             }
 
             Rectangle {
                 id: contentCard
                 width: Math.min(520 * Appearance.effectiveScale, panelWindow.width * 0.92)
-                height: Math.min(500 * Appearance.effectiveScale, dropzoneContent.implicitHeight + (24 * Appearance.effectiveScale))
+                height: Math.min(500 * Appearance.effectiveScale, (dropzoneLoader.item ? dropzoneLoader.item.implicitHeight : 0) + (24 * Appearance.effectiveScale))
                 radius: 16 * Appearance.effectiveScale
                 color: Appearance.colors.colLayer0
                 border.width: 1
@@ -127,15 +128,19 @@ Variants {
                     }
                 }
 
-                DropzoneNotchPopup {
-                    id: dropzoneContent
+                Loader {
+                    id: dropzoneLoader
                     anchors.fill: parent
                     anchors.margins: 12 * Appearance.effectiveScale
-                    spacing: 8 * Appearance.effectiveScale
-                    opacity: GlobalStates.dropzoneNotchOpen ? 1 : 0
-                    scale: GlobalStates.dropzoneNotchOpen ? 1 : 0.96
-                    Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-                    Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
+                    active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
+                    asynchronous: false
+                    sourceComponent: DropzoneNotchPopup {
+                        spacing: 8 * Appearance.effectiveScale
+                        opacity: GlobalStates.dropzoneNotchOpen ? 1 : 0
+                        scale: GlobalStates.dropzoneNotchOpen ? 1 : 0.96
+                        Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
+                        Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
+                    }
                 }
             }
         }

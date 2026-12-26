@@ -76,10 +76,6 @@ Scope {
             }
         }
 
-        Component.onCompleted: {
-            MaterialThemeLoader.reapplyTheme()
-        }
-
         // Main Panel Background
         Rectangle {
             id: contentContainer

@@ -71,6 +71,7 @@ PanelWindow {
         // Pulsing animation
         opacity: 0.8
         SequentialAnimation on opacity {
+            running: root.visible
             loops: Animation.Infinite
             NumberAnimation { from: 0.8; to: 0.3; duration: 1000; easing.type: Easing.InOutQuad }
             NumberAnimation { from: 0.3; to: 0.8; duration: 1000; easing.type: Easing.InOutQuad }

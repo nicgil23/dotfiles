@@ -14,7 +14,7 @@ ColumnLayout {
 
     SearchHandler { 
         searchString: "System Interface"
-        aliases: ["Privacy Indicators", "Window Snapping", "Region Selector", "Desktop Gestures", "Desktop Interactions"]
+        aliases: ["Privacy Indicators", "Window Snapping", "Region Selector", "Desktop Gestures", "Desktop Interactions", "Memory Saver"]
     }
 
     ColumnLayout {
@@ -158,6 +158,49 @@ ColumnLayout {
                     onToggled: {
                         if (Config.ready && Config.options.interactions && Config.options.interactions.desktop) {
                             Config.options.interactions.desktop.blockWhenWindowsOpen = !Config.options.interactions.desktop.blockWhenWindowsOpen;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Memory Saver
+        SegmentedWrapper {
+            Layout.fillWidth: true
+            implicitHeight: memSaverRow.implicitHeight + 40 * Appearance.effectiveScale
+            orientation: Qt.Vertical
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            maxRadius: 20 * Appearance.effectiveScale
+
+            RowLayout {
+                id: memSaverRow
+                anchors.fill: parent
+                anchors.margins: 20 * Appearance.effectiveScale
+                spacing: 20 * Appearance.effectiveScale
+
+                ColumnLayout {
+                    spacing: 2 * Appearance.effectiveScale
+                    StyledText {
+                        text: "Memory Saver"
+                        font.pixelSize: Appearance.font.pixelSize.normal
+                        font.weight: Font.Medium
+                        color: Appearance.colors.colOnLayer1
+                    }
+                    StyledText {
+                        text: "Unload heavy panels when closed to save RAM and VRAM."
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        color: Appearance.colors.colSubtext
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                AndroidToggle {
+                    checked: (Config.ready && Config.options.system)
+                        ? Config.options.system.unloadInactivePanels : true
+                    onToggled: {
+                        if (Config.ready && Config.options.system) {
+                            Config.options.system.unloadInactivePanels = !Config.options.system.unloadInactivePanels;
                         }
                     }
                 }

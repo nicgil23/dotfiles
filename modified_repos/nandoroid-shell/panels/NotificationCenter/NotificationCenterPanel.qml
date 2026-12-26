@@ -65,8 +65,10 @@ Variants {
       onClicked: if (panelWindow.isOpen) GlobalFocusGrab.dismiss()
     }
 
-    NotificationCenterContent {
+    Item {
       id: ncContent
+      width: panelWindow.width
+      implicitHeight: ncLoader.item ? ncLoader.item.implicitHeight : 0
       height: Math.min(panelWindow.height, ncContent.implicitHeight)
 
       Behavior on height {
@@ -88,7 +90,15 @@ Variants {
       opacity: panelWindow.isOpen ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: 280 } }
 
-      onClosed: GlobalStates.notificationCenterOpen = false
+      Loader {
+        id: ncLoader
+        anchors.fill: parent
+        active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
+        asynchronous: false
+        sourceComponent: NotificationCenterContent {
+          onClosed: GlobalStates.notificationCenterOpen = false
+        }
+      }
     }
   }
 }

@@ -41,7 +41,6 @@ import "panels/Lock"
 import "panels/Session"
 import "panels/Launcher"
 import "panels/SystemMonitor"
-import "panels/Polkit"
 import "panels/RegionSelector"
 import "panels/ScreenCorners"
 import "panels/Overview"
@@ -63,20 +62,9 @@ ShellRoot {
     readonly property var _caffeine: Caffeine
     readonly property var _versionService: VersionService
     readonly property var _idle: Idle
-
-    Process {
-        id: killSwayncProc
-        command: ["killall", "swaync"]
-    }
-
-    Process {
-        id: unblockBluetoothProc
-        command: ["rfkill", "unblock", "bluetooth"]
-    }
+    readonly property bool _unloadInactive: Config.ready && Config.options.system ? Config.options.system.unloadInactivePanels : true
 
     Component.onCompleted: {
-        killSwayncProc.running = true
-        unblockBluetoothProc.running = true
         MaterialThemeLoader.reapplyTheme()
         Wallpapers.syncSettings() // Ensure Wallpapers service is active and synced
         SmartAutomation.runAutomationCycle() // Kickstart smart automation
@@ -102,7 +90,12 @@ ShellRoot {
     // ── Phase 1: Background ──
     Background {}
     DesktopWidgets {}
-    FloatingLyrics {}
+    Loader {
+        active: Config.ready && Config.options.appearance && Config.options.appearance.lyrics
+            ? Config.options.appearance.lyrics.showFloatingLyrics : false
+        asynchronous: false
+        sourceComponent: FloatingLyrics {}
+    }
 
     // ── Phase 2: Status Bar ──
     StatusBar {}
@@ -132,8 +125,16 @@ ShellRoot {
     }
 
     // ── Phase 6: Wallpaper Selector & Screen Decor ──
-    WallpaperSelector {}
-    WallpaperPicker {}
+    Loader {
+        active: root._unloadInactive ? GlobalStates.wallpaperSelectorOpen : true
+        asynchronous: false
+        sourceComponent: WallpaperSelector {}
+    }
+    Loader {
+        active: root._unloadInactive ? GlobalStates.carouselWallpaperPickerOpen : true
+        asynchronous: false
+        sourceComponent: WallpaperPicker {}
+    }
     ScreenCorners {}
 
     IpcHandler {
@@ -162,27 +163,48 @@ ShellRoot {
     OSD {}
 
     // ── Phase 8: Session Menu ──
-    SessionPanel {}
+    Loader {
+        active: root._unloadInactive ? GlobalStates.sessionOpen : true
+        asynchronous: false
+        sourceComponent: SessionPanel {}
+    }
 
     // ── Phase 8.5: Dock ──
     Dock {}
 
     // ── Phase 9: Launcher & Overview ──
+    // Launchers stay always-loaded (exempt from memory saver): LauncherSearch
+    // seeds GlobalStates.initialSpotlightQuery for prefix shortcuts.
     Launcher {}
-    OverviewPopup {}
+    Loader {
+        active: root._unloadInactive ? GlobalStates.overviewOpen : true
+        asynchronous: false
+        sourceComponent: OverviewPopup {}
+    }
 
     SpotlightLauncher {}
 
     // ── Phase 10: Settings ──
-    Settings {}
+    Loader {
+        active: root._unloadInactive ? GlobalStates.settingsOpen : true
+        asynchronous: false
+        sourceComponent: Settings {}
+    }
 
 
     // ── Phase 12: System Monitor & Onboarding ──
-    SystemMonitorPanel {}
-    OnboardingPanel {}
+    Loader {
+        active: GlobalStates.systemMonitorOpen
+        asynchronous: false
+        sourceComponent: SystemMonitorPanel {}
+    }
+    Loader {
+        active: GlobalStates.onboardingOpen
+        asynchronous: false
+        sourceComponent: OnboardingPanel {}
+    }
 
-    // ── Phase 13: Polkit Agent & Date / Time Pickers ──
-    PolkitPanel {}
+    // ── Phase 13: Date / Time Pickers (Polkit handled by polkit-kde-authentication-agent-1) ──
     DatePickerPanel {}
     TimePickerPanel {}
 
@@ -406,7 +428,11 @@ ShellRoot {
 
     // ── Phase 14: Region Selector ──
     RegionSelector { id: regionSelector }
-    RecordingMarker {}
+    Loader {
+        active: ScreenRecord.active && ScreenRecord.geometry !== "" && ScreenRecord.geometry !== "fullscreen"
+        asynchronous: false
+        sourceComponent: RecordingMarker {}
+    }
 
     GlobalShortcut {
         name: "regionScreenshot"
@@ -440,7 +466,11 @@ ShellRoot {
     }
 
     // ── Phase 15: Screenshot Overlay ──
-    AccentPicker {}
+    Loader {
+        active: GlobalStates.accentPickerOpen
+        asynchronous: false
+        sourceComponent: AccentPicker {}
+    }
 
     Variants {
         model: Quickshell.screens
@@ -448,16 +478,43 @@ ShellRoot {
         Loader {
             id: screenshotOverlayLoader
             required property var modelData
-            active: true
+            property string pendingPath: ""
+            property bool _hadImage: false
+            active: false
             sourceComponent: ScreenshotOverlay {
                 targetScreen: screenshotOverlayLoader.modelData
+            }
+            onLoaded: {
+                if (pendingPath !== "" && item) {
+                    _hadImage = true;
+                    item.imagePath = pendingPath;
+                    pendingPath = "";
+                }
+            }
+
+            Connections {
+                target: screenshotOverlayLoader.item
+                ignoreUnknownSignals: true
+                function onVisibleChanged() {
+                    if (screenshotOverlayLoader.item && !screenshotOverlayLoader.item.visible && screenshotOverlayLoader._hadImage) {
+                        screenshotOverlayLoader._hadImage = false;
+                        screenshotOverlayLoader.pendingPath = "";
+                        screenshotOverlayLoader.active = false;
+                    }
+                }
             }
 
             Connections {
                 target: GlobalStates
                 function onScreenshotTaken(path) {
                     if (Config.options.screenshot.showPreview) {
-                        screenshotOverlayLoader.item.imagePath = path;
+                        if (screenshotOverlayLoader.active && screenshotOverlayLoader.item) {
+                            screenshotOverlayLoader._hadImage = true;
+                            screenshotOverlayLoader.item.imagePath = path;
+                        } else {
+                            screenshotOverlayLoader.pendingPath = path;
+                            screenshotOverlayLoader.active = true;
+                        }
                     }
                 }
             }

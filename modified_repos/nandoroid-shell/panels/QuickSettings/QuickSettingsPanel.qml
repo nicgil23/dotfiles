@@ -67,7 +67,7 @@ Variants {
       onClicked: if (panelWindow.isOpen) GlobalFocusGrab.dismiss()
     }
 
-    QuickSettingsContent {
+    Item {
       id: qsContent
       width: panelWindow.width
       height: panelWindow.height
@@ -87,9 +87,17 @@ Variants {
       opacity: panelWindow.isOpen ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: 280 } }
 
-      onClosed: {
-        GlobalStates.quickSettingsOpen = false;
-        GlobalStates.quickSettingsEditMode = false;
+      Loader {
+        id: qsLoader
+        anchors.fill: parent
+        active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
+        asynchronous: false
+        sourceComponent: QuickSettingsContent {
+          onClosed: {
+            GlobalStates.quickSettingsOpen = false;
+            GlobalStates.quickSettingsEditMode = false;
+          }
+        }
       }
     }
   }

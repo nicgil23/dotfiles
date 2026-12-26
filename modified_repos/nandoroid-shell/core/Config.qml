@@ -550,6 +550,7 @@ Singleton {
                 property bool bluetoothEnabled: true
                 property bool onboardingCompleted: false
                 property bool dndActive: false
+                property bool unloadInactivePanels: true
                 property list<var> monitoredDisks: [ { "path": "/", "alias": "System" } ]
             }
 
