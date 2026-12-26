@@ -108,6 +108,11 @@ Singleton {
         rescanProcess.exec(rescanProcess.command);
     }
 
+    function cancelRescanWifi() {
+        rescanProcess.running = false;
+        wifiScanning = false;
+    }
+
     function connectToWifiNetwork(accessPoint) {
         clearError();
         accessPoint.askingPassword = false;

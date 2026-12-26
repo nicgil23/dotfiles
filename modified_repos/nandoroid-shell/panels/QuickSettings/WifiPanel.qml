@@ -8,224 +8,375 @@ import QtQuick.Controls
 import Quickshell
 
 /**
- * Functional Wi-Fi network selection panel.
- * Shows real networks using nmcli scanning.
+ * WifiPanel - Android 16 / M3 floating dialog style details panel for Wi-Fi.
+ * Preserves full fork auth support (WifiAuthForm: PSK / WEP / OWE / 802.1X Enterprise)
+ * and captive portal detection / Sign in action.
  */
-Rectangle {
+Item {
     id: root
     signal dismiss()
-    
-    color: Appearance.colors.colLayer0
-    radius: Appearance.rounding.panel
 
-    // Block clicks from leaking through to the header
-    MouseArea {
-        anchors.fill: parent
-        onPressed: (mouse) => mouse.accepted = true
+    anchors.fill: parent
+    property bool isActive: true
+    property int navIndex: 0
+    property bool inheritedNav: false
+    property bool navEngaged: false
+
+    Component.onCompleted: {
+        Network.rescanWifi();
+        root.navEngaged = root.inheritedNav;
+        root.forceActiveFocus();
+        Qt.callLater(() => root.syncNavRing());
     }
 
+    Component.onDestruction: {
+        if (Network.wifiScanning && typeof Network.cancelRescanWifi === "function") {
+            Network.cancelRescanWifi();
+        }
+    }
 
-    ColumnLayout {
+    onPasswordDialogOpenChanged: {
+        if (!passwordDialogOpen && root.activeFocus) {
+            Qt.callLater(() => root.syncNavRing());
+        }
+    }
+
+    Connections {
+        target: Network
+        function onWifiScanningChanged() {
+            if (Network.wifiScanning) {
+                wifiNavRing.visible = false;
+            } else {
+                Qt.callLater(() => {
+                    let maxListItems = Math.min(wifiList.count, 3);
+                    let hasSeeAll = wifiList.count > 3;
+                    let totalItems = maxListItems + (hasSeeAll ? 1 : 0) + 1;
+                    if (root.navIndex >= totalItems && totalItems > 0) {
+                        root.navIndex = totalItems - 1;
+                    }
+                    if (root.activeFocus) {
+                        root.syncNavRing();
+                    }
+                });
+            }
+        }
+    }
+
+    focus: true
+    Keys.onPressed: (event) => {
+        if (root.passwordDialogOpen) {
+            if (event.key === Qt.Key_Escape) { root.closePasswordDialog(); event.accepted = true; }
+            return;
+        }
+        if (event.key === Qt.Key_Escape) { root.dismiss(); event.accepted = true; return; }
+
+        let maxListItems = Math.min(wifiList.count, 3);
+        let hasSeeAll = wifiList.count > 3;
+        let totalItems = maxListItems + (hasSeeAll ? 1 : 0) + 1;
+
+        root.navEngaged = true;
+        if (event.key === Qt.Key_Z) {
+            Network.toggleWifi();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Up) {
+            if (root.navIndex > 0) { root.navIndex--; root.syncNavRing(); }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Down) {
+            if (root.navIndex < totalItems - 1) { root.navIndex++; root.syncNavRing(); }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space) {
+            let targetItem = null;
+            if (root.navIndex < maxListItems) {
+                targetItem = wifiList.itemAtIndex(root.navIndex);
+            } else if (hasSeeAll && root.navIndex === maxListItems) {
+                targetItem = wifiList.footerItem;
+            } else {
+                targetItem = doneBtn;
+            }
+            if (targetItem && targetItem.clicked) targetItem.clicked();
+            event.accepted = true;
+        }
+    }
+
+    function syncNavRing() {
+        if (root.passwordDialogOpen || !root.navEngaged) {
+            wifiNavRing.visible = false;
+            return;
+        }
+
+        let targetItem = null;
+        let maxListItems = Math.min(wifiList.count, 3);
+        let hasSeeAll = wifiList.count > 3;
+
+        if (root.navIndex < maxListItems) {
+            targetItem = wifiList.itemAtIndex(root.navIndex);
+        } else if (hasSeeAll && root.navIndex === maxListItems) {
+            targetItem = wifiList.footerItem;
+        } else {
+            targetItem = doneBtn;
+        }
+
+        if (!targetItem) { wifiNavRing.visible = false; return; }
+
+        let p = targetItem.mapToItem(dialogBg, 0, 0);
+        let newX = p.x - 4 * Appearance.effectiveScale;
+        let newY = p.y - 4 * Appearance.effectiveScale;
+        let newW = targetItem.width + 8 * Appearance.effectiveScale;
+        let newH = targetItem.height + 8 * Appearance.effectiveScale;
+        let newR = targetItem.buttonRadius ? targetItem.buttonRadius + 4 * Appearance.effectiveScale : 12 * Appearance.effectiveScale;
+
+        if (!wifiNavRing.visible) {
+            wifiNavRing.enableAnimation = false;
+            wifiNavRing.x = newX;
+            wifiNavRing.y = newY;
+            wifiNavRing.width = newW;
+            wifiNavRing.height = newH;
+            wifiNavRing.radius = newR;
+            Qt.callLater(() => { wifiNavRing.enableAnimation = true; });
+        } else {
+            wifiNavRing.enableAnimation = true;
+            wifiNavRing.x = newX;
+            wifiNavRing.y = newY;
+            wifiNavRing.width = newW;
+            wifiNavRing.height = newH;
+            wifiNavRing.radius = newR;
+        }
+
+        wifiNavRing.visible = root.activeFocus && root.navEngaged;
+    }
+
+    onActiveFocusChanged: {
+        if (root.activeFocus) Qt.callLater(() => root.syncNavRing());
+        else wifiNavRing.visible = false;
+    }
+
+    property bool passwordDialogOpen: false
+    property var connectingNetwork: null
+
+    function closePasswordDialog() {
+        root.passwordDialogOpen = false;
+        root.connectingNetwork = null;
+        root.forceActiveFocus();
+    }
+
+    // Dimmed Scrim
+    Rectangle {
         anchors.fill: parent
-        anchors.margins: 14 * Appearance.effectiveScale
-        spacing: 12 * Appearance.effectiveScale
+        color: Functions.ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.6)
+        radius: Appearance.rounding.panel
+        opacity: root.isActive ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.AllButtons
+            onClicked: root.dismiss()
+            onWheel: (wheel) => wheel.accepted = true
+        }
+    }
 
-        // Header
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12 * Appearance.effectiveScale
+    // Main Wifi Dialog
+    Rectangle {
+        id: dialogBg
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 24 * Appearance.effectiveScale, 380 * Appearance.effectiveScale)
+        height: Math.min(parent.height - 48 * Appearance.effectiveScale, contentCol.implicitHeight + 48 * Appearance.effectiveScale)
+        radius: 28 * Appearance.effectiveScale
+        color: Appearance.m3colors.m3surfaceContainerHigh
+        clip: true
 
-            RippleButton {
-                implicitWidth: 36 * Appearance.effectiveScale
-                implicitHeight: 36 * Appearance.effectiveScale
-                buttonRadius: 18 * Appearance.effectiveScale
-                colBackground: Appearance.colors.colLayer2
-                onClicked: root.dismiss()
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "arrow_back"
-                    iconSize: 20 * Appearance.effectiveScale
-                    color: Appearance.m3colors.m3onSurface
-                }
-            }
+        opacity: root.isActive ? 1 : 0
+        scale: root.isActive ? 1 : 0.95
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-            StyledText {
+        StyledRectangularShadow { target: dialogBg; z: -1 }
+
+        Rectangle {
+            id: wifiNavRing
+            property bool enableAnimation: false
+            color: "transparent"
+            border.color: Appearance.m3colors.m3primary
+            border.width: Math.max(1, 2 * Appearance.effectiveScale)
+            opacity: 0.9
+            z: 99
+            visible: false
+            Behavior on x { enabled: wifiNavRing.enableAnimation; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: wifiNavRing.enableAnimation; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: wifiNavRing.enableAnimation; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on height { enabled: wifiNavRing.enableAnimation; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        }
+
+        MouseArea { anchors.fill: parent } // Block clicks
+
+        ColumnLayout {
+            id: contentCol
+            anchors.fill: parent
+            anchors.margins: 24 * Appearance.effectiveScale
+            spacing: 16 * Appearance.effectiveScale
+
+            // Header: Title
+            ColumnLayout {
                 Layout.fillWidth: true
-                text: "Connect to Wi-Fi"
-                font.pixelSize: Appearance.font.pixelSize.normal
-                font.weight: Font.DemiBold
-                color: Appearance.m3colors.m3onSurface
-            }
+                spacing: 0
 
-            // Refresh Button
-            RippleButton {
-                implicitWidth: 36 * Appearance.effectiveScale
-                implicitHeight: 36 * Appearance.effectiveScale
-                buttonRadius: 18 * Appearance.effectiveScale
-                colBackground: Appearance.colors.colLayer2
-                onClicked: Network.rescanWifi()
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "refresh"
-                    iconSize: 18 * Appearance.effectiveScale
-                    color: Appearance.m3colors.m3onSurface
-                    
-                    RotationAnimation on rotation {
-                        id: refreshAnim
-                        from: 0
-                        to: 360
-                        duration: 1000
-                        loops: Animation.Infinite
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: I18nService.tr("Internet")
+                    font.pixelSize: Appearance.font.pixelSize.huge
+                    font.family: Appearance.font.family.title
+                    font.weight: Font.Normal
+                    color: Appearance.colors.colOnLayer1
+                }
+
+                StyledText {
+                    id: subtitleText
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4 * Appearance.effectiveScale
+                    horizontalAlignment: Text.AlignHCenter
+                    text: I18nService.tr("Tap a network to connect")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colSubtext
+                }
+
+                // Loading Indicator Wrapper
+                Item {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 12 * Appearance.effectiveScale
+                    Layout.preferredWidth: 120 * Appearance.effectiveScale
+                    Layout.preferredHeight: 4 * Appearance.effectiveScale
+
+                    StyledIndeterminateProgressBar {
+                        anchors.fill: parent
                         running: Network.wifiScanning
+                        barColor: Appearance.m3colors.m3primary
                     }
                 }
             }
 
-            // WiFi Power Toggle
-            RippleButton {
-                implicitWidth: 56 * Appearance.effectiveScale
-                implicitHeight: 36 * Appearance.effectiveScale
-                buttonRadius: 18 * Appearance.effectiveScale
-                colBackground: Network.wifiEnabled ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
-                colBackgroundHover: Network.wifiEnabled ? Qt.darker(Appearance.colors.colPrimary, 1.12) : Appearance.colors.colLayer2Hover
-                onClicked: Network.toggleWifi()
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: Network.wifiEnabled ? "wifi" : "wifi_off"
-                    iconSize: 18 * Appearance.effectiveScale
-                    color: Network.wifiEnabled ? Appearance.colors.colOnPrimary : Appearance.m3colors.m3onSurface
+            // Wi-Fi Toggle Row
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 24 * Appearance.effectiveScale
+                Layout.leftMargin: 24 * Appearance.effectiveScale
+                Layout.rightMargin: 24 * Appearance.effectiveScale
+                spacing: 12 * Appearance.effectiveScale
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: I18nService.tr("Wi-Fi")
+                    font.pixelSize: Appearance.font.pixelSize.large
+                    font.family: Appearance.font.family.title
+                    color: Appearance.colors.colOnLayer1
+                }
+
+                AndroidToggle {
+                    checked: Network.wifiEnabled
+                    onToggled: Network.toggleWifi()
                 }
             }
-        }
 
-        // Separator
-        Rectangle {
-            Layout.fillWidth: true
-            height: 1
-            color: Appearance.m3colors.m3outlineVariant
-        }
-
-        // Network list
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            radius: 12 * Appearance.effectiveScale
-            color: "transparent"
-            clip: true
-
-            ListView {
-                id: wifiList
-                anchors.fill: parent
-                anchors.margins: 4 * Appearance.effectiveScale
+            // List of networks
+            Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.topMargin: 8 * Appearance.effectiveScale
+                Layout.preferredHeight: Math.min(wifiList.implicitHeight, 300 * Appearance.effectiveScale)
                 clip: true
-                spacing: 2 * Appearance.effectiveScale
-                model: Network.friendlyWifiNetworks
+                contentWidth: width
+                contentHeight: wifiList.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
 
-                delegate: Item {
-                    id: delegateRoot
-                    required property var modelData
-                    required property int index
-                    width: wifiList.width
-                    height: delegateCol.implicitHeight
+                Column {
+                    id: wifiList
+                    width: parent.width
+                    spacing: 4 * Appearance.effectiveScale
 
-                    ColumnLayout {
-                        id: delegateCol
-                        anchors.fill: parent
-                        spacing: 0
+                    property int count: wifiRepeater.count
+                    property Item footerItem: seeAllBtn
 
-                        RippleButton {
+                    onCountChanged: Qt.callLater(() => root.syncNavRing())
+                    function itemAtIndex(idx) { return wifiRepeater.itemAt(idx); }
+
+                    Repeater {
+                        id: wifiRepeater
+                        model: Network.friendlyWifiNetworks
+
+                        delegate: RippleButton {
                             id: networkItem
-                            Layout.fillWidth: true
-                            implicitHeight: 56 * Appearance.effectiveScale
-                            buttonRadius: 16 * Appearance.effectiveScale
-                            colBackground: {
-                                if (delegateRoot.modelData.active) return Functions.ColorUtils.mix(Appearance.colors.colLayer0, Appearance.colors.colPrimary, 0.85);
-                                if (delegateRoot.modelData.askingPassword) return Appearance.colors.colLayer2;
-                                return "transparent";
-                            }
-                            colBackgroundHover: {
-                                if (delegateRoot.modelData.active) return colBackground;
-                                if (delegateRoot.modelData.askingPassword) return colBackground;
-                                return Appearance.colors.colLayer0Hover;
-                            }
-                            onClicked: {
-                                if (delegateRoot.modelData.active) {
-                                    Network.disconnectWifiNetwork();
-                                } else if (delegateRoot.modelData.isSaved || delegateRoot.modelData.isOpen) {
-                                    Network.connectToWifiNetwork(delegateRoot.modelData);
-                                } else {
-                                    delegateRoot.modelData.askingPassword = !delegateRoot.modelData.askingPassword;
-                                    if (delegateRoot.modelData.askingPassword) {
-                                        quickAuthForm.focusPrimary();
-                                    }
-                                }
-                            }
+                            required property var modelData
+                            required property int index
 
-                            // Header rounding overlay for expansion joint
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: delegateRoot.modelData.askingPassword
-                                color: parent.colBackground
-                                z: -1
-                                radius: 16 * Appearance.effectiveScale
-                                
-                                // Make bottom square
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: 12 * Appearance.effectiveScale
-                                    color: parent.color
+                            visible: index < 3
+                            width: wifiList.width
+                            implicitHeight: visible ? 64 * Appearance.effectiveScale : 0
+                            buttonRadius: 28 * Appearance.effectiveScale
+                            colBackground: modelData.active ? Appearance.m3colors.m3primaryContainer : "transparent"
+                            colBackgroundHover: modelData.active ? Qt.darker(Appearance.m3colors.m3primaryContainer, 1.1) : Appearance.colors.colLayer0Hover
+
+                            onYChanged: if (root.navEngaged) Qt.callLater(() => root.syncNavRing())
+
+                            onClicked: {
+                                if (modelData.active) {
+                                    GlobalStates.quickSettingsOpen = false;
+                                    GlobalStates.settingsPageIndex = 0;
+                                    GlobalStates.activateSettings();
+                                    root.dismiss();
+                                } else if (modelData.isSaved || modelData.isOpen || !modelData.isSecure) {
+                                    Network.connectToWifiNetwork(modelData);
+                                } else {
+                                    root.connectingNetwork = modelData;
+                                    root.passwordDialogOpen = true;
                                 }
                             }
 
                             contentItem: RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 12 * Appearance.effectiveScale
-                                anchors.rightMargin: 12 * Appearance.effectiveScale
-                                spacing: 12 * Appearance.effectiveScale
+                                anchors.leftMargin: 24 * Appearance.effectiveScale
+                                anchors.rightMargin: 24 * Appearance.effectiveScale
+                                spacing: 16 * Appearance.effectiveScale
 
-                                MaterialSymbol {
-                                    text: {
-                                        const s = delegateRoot.modelData.strength
-                                        if (s > 80) return "signal_wifi_4_bar"
-                                        if (s > 60) return "network_wifi_3_bar"
-                                        if (s > 40) return "network_wifi_2_bar"
-                                        if (s > 20) return "network_wifi_1_bar"
-                                        return "signal_wifi_0_bar"
-                                    }
-                                    iconSize: 22 * Appearance.effectiveScale
-                                    color: (delegateRoot.modelData.active || delegateRoot.modelData.askingPassword) ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+                                NetworkIcon {
+                                    strength: networkItem.modelData.strength
+                                    iconSize: 24 * Appearance.effectiveScale
+                                    color: networkItem.modelData.active ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer1
                                 }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 0
                                     StyledText {
-                                        text: delegateRoot.modelData.ssid
-                                        font.pixelSize: Appearance.font.pixelSize.small
-                                        color: Appearance.colors.colOnLayer1
+                                        text: networkItem.modelData.ssid
+                                        font.pixelSize: Appearance.font.pixelSize.normal
+                                        color: networkItem.modelData.active ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer1
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
                                     StyledText {
                                         text: {
-                                            const m = delegateRoot.modelData;
+                                            const m = networkItem.modelData;
                                             if (m.active && Network.captivePortal) return "Sign in required";
-                                            if (m.active) return "Connected · " + m.securityLabel;
-                                            if (m.isSaved) return "Saved · " + m.securityLabel;
-                                            return m.band ? (m.securityLabel + " · " + m.band) : m.securityLabel;
+                                            if (m.active) return m.securityLabel ? (I18nService.tr("Connected") + " · " + m.securityLabel) : I18nService.tr("Connected");
+                                            if (m.isSaved) return m.securityLabel ? (I18nService.tr("Saved") + " · " + m.securityLabel) : I18nService.tr("Saved");
+                                            if (m.band && m.securityLabel) return m.securityLabel + " · " + m.band;
+                                            return m.securityLabel || "";
                                         }
                                         font.pixelSize: Appearance.font.pixelSize.smaller
-                                        color: (delegateRoot.modelData.active && Network.captivePortal)
+                                        color: (networkItem.modelData.active && Network.captivePortal)
                                             ? Appearance.colors.colPrimary
-                                            : Appearance.colors.colSubtext
+                                            : (networkItem.modelData.active ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colSubtext)
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
+                                        visible: text !== ""
                                     }
                                 }
 
                                 RippleButton {
-                                    visible: delegateRoot.modelData.active && Network.captivePortal
+                                    visible: networkItem.modelData.active && Network.captivePortal
                                     implicitWidth: signInLabel.implicitWidth + 16 * Appearance.effectiveScale
                                     implicitHeight: 28 * Appearance.effectiveScale
                                     buttonRadius: 14 * Appearance.effectiveScale
@@ -244,121 +395,195 @@ Rectangle {
                                 }
 
                                 MaterialSymbol {
-                                    visible: delegateRoot.modelData.active && !Network.captivePortal
-                                    text: "check"
-                                    iconSize: 20 * Appearance.effectiveScale
-                                    color: Appearance.colors.colPrimary
-                                }
-
-                                MaterialSymbol {
-                                    visible: delegateRoot.modelData.isSecure && !delegateRoot.modelData.active
-                                    text: delegateRoot.modelData.isEnterprise ? "verified_user" : "lock"
-                                    iconSize: 18 * Appearance.effectiveScale
-                                    color: Appearance.colors.colSubtext
-                                }
-                            }
-                        }
-
-                        // Authentication entry area (PSK / WEP / Enterprise)
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: delegateRoot.modelData.askingPassword ? (quickAuthForm.implicitHeight + 22 * Appearance.effectiveScale) : 0
-
-                            visible: Layout.preferredHeight > 0
-                            clip: true
-                            color: Appearance.colors.colLayer2
-                            radius: 16 * Appearance.effectiveScale
-                            opacity: delegateRoot.modelData.askingPassword ? 1 : 0
-                            Behavior on Layout.preferredHeight { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-                            Behavior on opacity { NumberAnimation { duration: 200 } }
-
-                            // Merge with header by making top square
-                            Rectangle {
-                                width: parent.width
-                                height: 12 * Appearance.effectiveScale
-                                color: parent.color
-                                visible: delegateRoot.modelData.askingPassword
-                                anchors.top: parent.top
-                                z: 0
-                            }
-
-                            WifiAuthForm {
-                                id: quickAuthForm
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: 10 * Appearance.effectiveScale
-                                compact: true
-                                showAutoconnect: false
-                                showConnectButton: true
-                                showMoreOptions: true
-                                ssid: delegateRoot.modelData.ssid
-                                securityType: delegateRoot.modelData.securityType
-
-                                onSubmitted: {
-                                    delegateRoot.modelData.askingPassword = false;
-                                }
-                                onMoreOptionsClicked: {
-                                    delegateRoot.modelData.askingPassword = false;
-                                    GlobalStates.settingsPageIndex = 0;
-                                    GlobalStates.activateSettings();
-                                    Network.requestAddNetworkDialog(delegateRoot.modelData.ssid, delegateRoot.modelData.securityType);
-                                    root.dismiss();
+                                    visible: (networkItem.modelData.active && !Network.captivePortal) || (networkItem.modelData.isSecure && !networkItem.modelData.active)
+                                    text: networkItem.modelData.active
+                                        ? "settings"
+                                        : (networkItem.modelData.isEnterprise ? "verified_user" : "lock")
+                                    iconSize: networkItem.modelData.active ? 20 * Appearance.effectiveScale : 18 * Appearance.effectiveScale
+                                    color: networkItem.modelData.active ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colSubtext
                                 }
                             }
                         }
                     }
+
+                    RippleButton {
+                        id: seeAllBtn
+                        width: wifiList.width
+                        implicitHeight: wifiList.count > 3 ? 64 * Appearance.effectiveScale : 0
+                        visible: wifiList.count > 3
+                        buttonRadius: 28 * Appearance.effectiveScale
+                        colBackground: "transparent"
+                        colBackgroundHover: Appearance.colors.colLayer0Hover
+
+                        onYChanged: if (root.navEngaged) Qt.callLater(() => root.syncNavRing())
+
+                        onClicked: {
+                            GlobalStates.settingsPageIndex = 0;
+                            GlobalStates.activateSettings();
+                            root.dismiss();
+                        }
+
+                        contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 24 * Appearance.effectiveScale
+                            anchors.rightMargin: 24 * Appearance.effectiveScale
+                            spacing: 16 * Appearance.effectiveScale
+
+                            MaterialSymbol {
+                                text: "arrow_forward_ios"
+                                iconSize: 20 * Appearance.effectiveScale
+                                color: Appearance.colors.colOnLayer1
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: I18nService.tr("See all")
+                                font.pixelSize: Appearance.font.pixelSize.normal
+                                color: Appearance.colors.colOnLayer1
+                            }
+                        }
+                    }
                 }
+            }
 
+            // Actions (Done)
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 16 * Appearance.effectiveScale
+                spacing: 8 * Appearance.effectiveScale
 
+                Item { Layout.fillWidth: true }
+
+                RippleButton {
+                    id: doneBtn
+                    implicitHeight: 40 * Appearance.effectiveScale
+                    leftPadding: 24 * Appearance.effectiveScale
+                    rightPadding: 24 * Appearance.effectiveScale
+                    buttonRadius: 20 * Appearance.effectiveScale
+                    buttonText: I18nService.tr("Done")
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Qt.darker(Appearance.colors.colPrimary, 1.1)
+                    colText: Appearance.colors.colOnPrimary
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Appearance.font.pixelSize.small
+
+                    onYChanged: if (root.navEngaged) Qt.callLater(() => root.syncNavRing())
+
+                    onClicked: root.dismiss()
+                }
             }
         }
+    }
 
-        // Footer
-        Rectangle {
-            Layout.fillWidth: true
-            height: 1
-            color: Appearance.m3colors.m3outlineVariant
+    // Auth Dialog Scrim — covers the whole panel so clicking outside closes only the auth modal
+    Rectangle {
+        anchors.fill: parent
+        radius: Appearance.rounding.panel
+        color: Functions.ColorUtils.applyAlpha(Appearance.colors.colLayer0, 0.4)
+        opacity: root.passwordDialogOpen ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: root.closePasswordDialog()
+            onWheel: (wheel) => wheel.accepted = true
         }
+    }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8 * Appearance.effectiveScale
+    // Nested Authentication Dialog (uses fork WifiAuthForm for PSK / WEP / OWE / 802.1X Enterprise)
+    Rectangle {
+        id: pwdDialogBg
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 24 * Appearance.effectiveScale, 340 * Appearance.effectiveScale)
+        height: Math.min(parent.height - 32 * Appearance.effectiveScale, pwdContentCol.implicitHeight + 40 * Appearance.effectiveScale)
+        radius: 28 * Appearance.effectiveScale
+        color: Appearance.m3colors.m3surfaceContainerHigh
+        clip: true
 
-            RippleButton {
-                implicitWidth: detailsText.implicitWidth + (24 * Appearance.effectiveScale)
-                implicitHeight: 36 * Appearance.effectiveScale
-                buttonRadius: height / 2
-                colBackground: Appearance.colors.colLayer1
-                colBackgroundHover: Appearance.colors.colLayer1Hover
-                onClicked: {
-                    GlobalStates.settingsPageIndex = 0;
-                    GlobalStates.activateSettings();
-                }
-                StyledText {
-                    id: detailsText
-                    anchors.centerIn: parent
-                    text: "Details"
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.m3colors.m3onSurface
+        opacity: root.passwordDialogOpen ? 1 : 0
+        scale: root.passwordDialogOpen ? 1 : 0.95
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+        StyledRectangularShadow { target: pwdDialogBg; z: -1 }
+
+        MouseArea { anchors.fill: parent } // Block clicks
+
+        ColumnLayout {
+            id: pwdContentCol
+            anchors.fill: parent
+            anchors.margins: 20 * Appearance.effectiveScale
+            spacing: 12 * Appearance.effectiveScale
+
+            StyledText {
+                Layout.fillWidth: true
+                text: root.connectingNetwork ? root.connectingNetwork.ssid : ""
+                horizontalAlignment: Text.AlignLeft
+                font.pixelSize: Appearance.font.pixelSize.huge || 24 * Appearance.effectiveScale
+                font.family: Appearance.font.family.title
+                font.weight: Font.Normal
+                color: Appearance.colors.colOnLayer1
+                elide: Text.ElideRight
+                wrapMode: Text.Wrap
+            }
+
+            Flickable {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(authFormLoader.item ? authFormLoader.item.implicitHeight : 0, 320 * Appearance.effectiveScale)
+                contentWidth: width
+                contentHeight: authFormLoader.item ? authFormLoader.item.implicitHeight : 0
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Loader {
+                    id: authFormLoader
+                    width: parent.width
+                    active: root.passwordDialogOpen && root.connectingNetwork !== null
+                    onLoaded: {
+                        if (item && typeof item.focusPrimary === "function") {
+                            Qt.callLater(() => { if (item) item.focusPrimary(); });
+                        }
+                    }
+                    sourceComponent: WifiAuthForm {
+                        compact: true
+                        showAutoconnect: false
+                        showConnectButton: true
+                        showMoreOptions: true
+                        ssid: root.connectingNetwork ? root.connectingNetwork.ssid : ""
+                        securityType: root.connectingNetwork ? root.connectingNetwork.securityType : ""
+
+                        onSubmitted: {
+                            root.closePasswordDialog();
+                            root.dismiss();
+                        }
+                        onMoreOptionsClicked: {
+                            const net = root.connectingNetwork;
+                            root.closePasswordDialog();
+                            GlobalStates.settingsPageIndex = 0;
+                            GlobalStates.activateSettings();
+                            if (net) Network.requestAddNetworkDialog(net.ssid, net.securityType);
+                            root.dismiss();
+                        }
+                    }
                 }
             }
 
-            Item { Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
 
-            RippleButton {
-                implicitWidth: doneText.implicitWidth + (24 * Appearance.effectiveScale)
-                implicitHeight: 36 * Appearance.effectiveScale
-                buttonRadius: height / 2
-                colBackground: Appearance.colors.colPrimary
-                colBackgroundHover: Qt.darker(Appearance.colors.colPrimary, 1.1)
-                onClicked: root.dismiss()
-                StyledText {
-                    id: doneText
-                    anchors.centerIn: parent
-                    text: "Done"
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnPrimary
+                RippleButton {
+                    implicitHeight: 36 * Appearance.effectiveScale
+                    leftPadding: 20 * Appearance.effectiveScale
+                    rightPadding: 20 * Appearance.effectiveScale
+                    buttonRadius: 18 * Appearance.effectiveScale
+                    buttonText: I18nService.tr("Cancel")
+                    colBackground: "transparent"
+                    colBackgroundHover: Appearance.colors.colLayer2Hover
+                    colText: Appearance.m3colors.m3primary
+                    onClicked: root.closePasswordDialog()
                 }
             }
         }

@@ -26,7 +26,6 @@ Item {
     implicitHeight: contentColumn.implicitHeight + (20 * Appearance.effectiveScale)
 
     focus: true
-    Keys.onEscapePressed: close()
 
     // Detail panel visibility
     property bool showWifiPanel: false
@@ -35,9 +34,9 @@ Item {
     property bool showAudioInputPanel: false
     property bool showNightModePanel: false
     property bool showPowerProfilePanel: false
-    property bool showWindowLayoutPanel: false
+    property bool showNotificationModePanel: false
     property bool showCaffeinePanel: false
-
+    property bool showWindowLayoutPanel: false
 
     readonly property string currentLayout: GlobalStates.hyprlandLayout || "dwindle"
     readonly property string layoutIcon: {
@@ -57,42 +56,309 @@ Item {
         }
     }
 
+    // ── Keyboard navigation state ──
+    property bool cheatsheetOpen: false
+    property bool navEngaged: false
+    property string navZone: "grid"
+    property int navSliderIndex: 0
+    property string navGridType: ""
+    property var _toggleDelegates: ({})
+    property bool panelOpenedViaKeyboard: false
+    readonly property bool anyDetailOpen: root.showWifiPanel || root.showBluetoothPanel || root.showAudioOutputPanel
+        || root.showAudioInputPanel || root.showNightModePanel || root.showPowerProfilePanel || root.showNotificationModePanel
+        || root.showCaffeinePanel || root.showWindowLayoutPanel
+    readonly property bool navActive: root.activeFocus && GlobalStates.quickSettingsOpen && !root.editMode && !root.anyDetailOpen
+
+
+
     Rectangle {
         id: backgroundRect
         anchors.fill: parent
         color: Appearance.colors.colLayer0
         radius: Appearance.rounding.panel
         
-        // MD3 Outline Style
-        border.width: 1
-        border.color: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onSurface, 0.12)
         
         // Prevent clicks inside the panel from falling through to the Overlay background closer
     }
 
     function close() { root.closed(); }
 
+    function closeOverlayOrPanel() {
+        if (root.anyDetailOpen) root.closeDetailPanels();
+        else root.close();
+    }
+
+    function closeDetailPanels() {
+        root.showWifiPanel = false;
+        root.showBluetoothPanel = false;
+        root.showAudioOutputPanel = false;
+        root.showAudioInputPanel = false;
+        root.showNightModePanel = false;
+        root.showPowerProfilePanel = false;
+        root.showNotificationModePanel = false;
+        root.showCaffeinePanel = false;
+        root.showWindowLayoutPanel = false;
+    }
+
+    // ── Keyboard navigation ──
+
+    function findByName(item, name) {
+        if (!item) return null;
+        if (item.objectName === name) return item;
+        const kids = item.children;
+        for (let i = 0; i < kids.length; i++) {
+            const r = root.findByName(kids[i], name);
+            if (r) return r;
+        }
+        return null;
+    }
+
+    function headerButton(i) {
+        const names = ["qsHeaderWallpaper", "qsHeaderEdit", "qsHeaderSettings", "qsHeaderPower"];
+        if (i < 0 || i >= names.length) return null;
+        const host = qsHeaderLoader.item;
+        if (!host) return null;
+        return root.findByName(host, names[i]);
+    }
+
+    function sliderAt(i) {
+        if (i === 0) return brightnessSlider;
+        if (i === 1) return volumeSlider;
+        if (i === 2) return micSlider;
+        return null;
+    }
+
+    function sliderAdjust(delta) {
+        const s = root.sliderAt(root.navSliderIndex);
+        if (!s) return;
+        const target = Math.max(s.from, Math.min(s.to, s.value + delta));
+        if (root.navSliderIndex === 0) {
+            if (target >= s.gammaBoundary) {
+                const b = (target - s.gammaBoundary) / (1 - s.gammaBoundary);
+                if (s.mon) s.mon.setBrightness(b);
+                if (s.dimming) Hyprsunset.resetGamma();
+            } else {
+                if (s.mon && s.mon.brightness !== 0) s.mon.setBrightness(0);
+                Hyprsunset.setGamma(target / s.gammaBoundary * (100 - Hyprsunset.gammaLowerLimit) + Hyprsunset.gammaLowerLimit);
+            }
+        } else if (root.navSliderIndex === 1) {
+            Audio.setVolume(target);
+        } else {
+            Audio.setMicrophoneVolume(target);
+        }
+    }
+
+    function setZone(z) {
+        root.navZone = z;
+        if (z === "grid") {
+            const keys = root.gridDelegateKeys();
+            if (keys.length === 0 || keys.indexOf(root.navGridType) < 0) {
+                root.navGridType = keys.length > 0 ? keys[0] : "";
+            }
+        }
+    }
+
+    function zoneNext(dir) {
+        root.navEngaged = true;
+        const zones = root.gridAvailable ? ["grid", "sliders"] : ["sliders"];
+        const i = zones.indexOf(root.navZone);
+        if (i >= 0) {
+            root.setZone(zones[(i + dir + zones.length) % zones.length]);
+        } else {
+            root.setZone(zones[0]);
+        }
+        root.syncNavHighlight();
+    }
+
+    function resetNav() {
+        root.navEngaged = false;
+        root.navZone = root.gridAvailable ? "grid" : "sliders";
+        root.navSliderIndex = 0;
+        root.navGridType = "";
+        Qt.callLater(() => { root.syncNavHighlight(); });
+    }
+
+    function syncNavHighlight() {
+        if (!root.navActive) {
+            navRing.visible = false; return;
+        }
+        let target = null;
+        if (root.navZone === "sliders") {
+            target = root.sliderAt(root.navSliderIndex);
+        } else {
+            target = root._toggleDelegates[root.navGridType];
+            if (!target || !target.visible) {
+                const keys = root.gridDelegateKeys();
+                if (keys.length === 0) { navRing.visible = false; return; }
+                if (keys.indexOf(root.navGridType) < 0) root.navGridType = keys[0];
+                target = root._toggleDelegates[root.navGridType];
+            }
+        }
+        if (!target || !target.visible) {
+            navRing.visible = false; return;
+        }
+        navRing.targetItem = target;
+        navRing.visible = root.navActive && root.navEngaged;
+    }
+
+    function navUp() {
+        root.navEngaged = true;
+        if (root.navZone === "sliders") {
+            if (root.navSliderIndex > 0) root.navSliderIndex--;
+            root.syncNavHighlight();
+            return;
+        }
+        const t = root.gridMove(-1, 0);
+        if (t !== "") root.navGridType = t;
+        root.syncNavHighlight();
+    }
+
+    function navDown() {
+        root.navEngaged = true;
+        if (root.navZone === "sliders") {
+            if (root.navSliderIndex < 2) root.navSliderIndex++;
+            root.syncNavHighlight();
+            return;
+        }
+        const t = root.gridMove(1, 0);
+        if (t !== "") root.navGridType = t;
+        root.syncNavHighlight();
+    }
+
+    function navLeft() {
+        root.navEngaged = true;
+        if (root.navZone === "sliders") {
+            root.sliderAdjust(-0.05);
+        } else {
+            const t = root.gridMove(0, -1);
+            if (t !== "") root.navGridType = t;
+            root.syncNavHighlight();
+        }
+    }
+
+    function navRight() {
+        root.navEngaged = true;
+        if (root.navZone === "sliders") {
+            root.sliderAdjust(0.05);
+        } else {
+            const t = root.gridMove(0, 1);
+            if (t !== "") root.navGridType = t;
+            root.syncNavHighlight();
+        }
+    }
+
+    function navActivate() {
+        if (root.navZone === "grid") {
+            const del = root._toggleDelegates[root.navGridType];
+            if (del && typeof del.triggerAction === "function") {
+                // Pulse the row squeeze so keyboard toggles feel like presses
+                if (typeof del.squeezePulse === "function") del.squeezePulse();
+                del.triggerAction();
+            }
+            else if (del) del.click();
+        }
+        root.syncNavHighlight();
+    }
+
+    function navOpenDetails() {
+        if (root.navZone !== "grid") return;
+        const del = root._toggleDelegates[root.navGridType];
+        if (del) {
+            root.panelOpenedViaKeyboard = true;
+            del.openDetails();
+            root.panelOpenedViaKeyboard = false;
+        }
+    }
+
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_Slash) {
+            root.cheatsheetOpen = !root.cheatsheetOpen;
+            event.accepted = true;
+            return;
+        } else if (root.cheatsheetOpen && event.key === Qt.Key_Escape) {
+            root.cheatsheetOpen = false;
+            event.accepted = true;
+            return;
+        } else if (event.key === Qt.Key_Escape) {
+            root.closeOverlayOrPanel();
+            event.accepted = true;
+            return;
+        }
+        
+        const hasMods = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier));
+
+        if (!hasMods && event.key === Qt.Key_X && root.anyDetailOpen) {
+            root.closeDetailPanels();
+            event.accepted = true;
+            return;
+        }
+
+        if (root.anyDetailOpen || root.editMode) return;
+        
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            root.zoneNext(event.key === Qt.Key_Backtab ? -1 : 1);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Up) {
+            root.navUp();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Down) {
+            root.navDown();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Left) {
+            root.navLeft();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Right) {
+            root.navRight();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space || (!hasMods && event.key === Qt.Key_C)) {
+            root.navActivate();
+            event.accepted = true;
+        } else if (!hasMods && event.key === Qt.Key_A) {
+            const b = root.headerButton(0);
+            if (b) b.click();
+            event.accepted = true;
+        } else if (!hasMods && event.key === Qt.Key_S) {
+            const b = root.headerButton(1);
+            if (b) b.click();
+            event.accepted = true;
+        } else if (!hasMods && event.key === Qt.Key_D) {
+            const b = root.headerButton(2);
+            if (b) b.click();
+            event.accepted = true;
+        } else if (!hasMods && event.key === Qt.Key_F) {
+            const b = root.headerButton(3);
+            if (b) b.click();
+            event.accepted = true;
+        } else if (!hasMods && event.key === Qt.Key_V) {
+            root.navOpenDetails();
+            event.accepted = true;
+        }
+    }
+
     Connections {
         target: GlobalStates
         function onQuickSettingsOpenChanged() {
             if (GlobalStates.quickSettingsOpen) {
                 root.forceActiveFocus();
+                root.resetNav();
             } else {
-                root.showWifiPanel = false;
-                root.showBluetoothPanel = false;
-                root.showAudioOutputPanel = false;
-                root.showAudioInputPanel = false;
-                root.showNightModePanel = false;
-                root.showPowerProfilePanel = false;
-                root.showWindowLayoutPanel = false;
+                root.closeDetailPanels();
+                root.cheatsheetOpen = false;
+                navRing.visible = false;
                 GlobalStates.quickSettingsEditMode = false;
             }
         }
     }
 
+    onActiveFocusChanged: {
+        if (root.activeFocus && GlobalStates.quickSettingsOpen && !root.editMode && !root.anyDetailOpen) root.syncNavHighlight();
+        else navRing.visible = false;
+    }
+
     Component.onCompleted: {
         if (GlobalStates.quickSettingsOpen) {
             root.forceActiveFocus();
+            root.resetNav();
         }
     }
 
@@ -110,11 +376,11 @@ Item {
     // ── Toggle data registry ──
     readonly property var allToggles: ({
         "wifi": {
-            name: "Wi-Fi",
+            name: I18nService.tr("Wi-Fi"),
             icon: "wifi",
             iconOff: "wifi_off",
             toggled: Network.wifiEnabled,
-            statusText: Network.wifiEnabled ? Network.networkName || "On" : "Off",
+            statusText: Network.wifiEnabled ? Network.networkName || I18nService.tr("On") : I18nService.tr("Off"),
             action: () => Network.toggleWifi(),
             hasDetails: true,
             detailsAction: () => {
@@ -122,11 +388,11 @@ Item {
             }
         },
         "bluetooth": {
-            name: "Bluetooth",
+            name: I18nService.tr("Bluetooth"),
             icon: "bluetooth",
             iconOff: "bluetooth_disabled",
             toggled: BluetoothStatus.enabled,
-            statusText: BluetoothStatus.connected ? `${BluetoothStatus.activeDeviceCount} connected` : (BluetoothStatus.enabled ? "On" : "Off"),
+            statusText: BluetoothStatus.connected ? `${BluetoothStatus.activeDeviceCount} ${I18nService.tr("connected")}` : (BluetoothStatus.enabled ? I18nService.tr("On") : I18nService.tr("Off")),
             action: () => BluetoothStatus.toggle(),
             hasDetails: true,
             detailsAction: () => {
@@ -134,19 +400,21 @@ Item {
             }
         },
         "dnd": {
-            name: "Do Not Disturb",
-            icon: "do_not_disturb_on",
-            iconOff: "do_not_disturb_off",
-            toggled: Notifications.silent,
-            statusText: Notifications.silent ? "On" : "Off",
-            action: () => { Notifications.silent = !Notifications.silent }
+            name: I18nService.tr("Notification Mode"),
+            icon: Notifications.mode === 2 ? "notifications_off" : (Notifications.mode === 1 ? "vibration" : "notifications_active"),
+            iconOff: Notifications.mode === 2 ? "notifications_off" : (Notifications.mode === 1 ? "vibration" : "notifications_active"),
+            toggled: Notifications.mode > 0,
+            statusText: Notifications.mode === 2 ? I18nService.tr("DND") : (Notifications.mode === 1 ? I18nService.tr("Silent") : I18nService.tr("Normal")),
+            action: () => { Notifications.mode = (Notifications.mode + 1) % 3 },
+            hasDetails: true,
+            detailsAction: () => { root.showNotificationModePanel = true }
         },
         "darkMode": {
-            name: "Dark Mode",
+            name: I18nService.tr("Dark Mode"),
             icon: "contrast",
             iconOff: "contrast",
             toggled: Config.options.appearance.background.darkmode,
-            statusText: Config.options.appearance.background.darkmode ? "Dark" : "Light",
+            statusText: Config.options.appearance.background.darkmode ? I18nService.tr("Dark") : I18nService.tr("Light"),
             action: () => Wallpapers.toggleDarkMode()
         },
         "caffeine": {
@@ -164,30 +432,30 @@ Item {
             detailsAction: () => { root.showCaffeinePanel = true }
         },
         "nightLight": {
-            name: "Night Mode",
+            name: I18nService.tr("Night Mode"),
             icon: "bedtime",
             iconOff: "bedtime",
             toggled: Hyprsunset.active,
-            statusText: Hyprsunset.active ? "On" : "Off",
+            statusText: Hyprsunset.active ? I18nService.tr("On") : I18nService.tr("Off"),
             action: () => Hyprsunset.toggle(),
             hasDetails: true,
             detailsAction: () => { root.showNightModePanel = true }
         },
         "warp": {
-            name: "WARP VPN",
+            name: I18nService.tr("WARP VPN"),
             icon: "cloud",
             iconOff: "cloud_off",
             toggled: Network.warpConnected,
-            statusText: Network.warpConnected ? "Connected" : "Disconnected",
+            statusText: Network.warpConnected ? I18nService.tr("Connected") : I18nService.tr("Disconnected"),
             available: Network.warpCLIInstalled,
             action: () => Network.toggleWarp()
         },
         "audioOutput": {
-            name: "Audio Output",
+            name: I18nService.tr("Audio Output"),
             icon: "volume_up",
             iconOff: "volume_off",
             toggled: !audioMuted,
-            statusText: audioMuted ? "Muted" : "Unmuted",
+            statusText: audioMuted ? I18nService.tr("Muted") : I18nService.tr("Unmuted"),
             action: () => Audio.toggleMute(),
             hasDetails: true,
             detailsAction: () => {
@@ -195,11 +463,11 @@ Item {
             }
         },
         "audioInput": {
-            name: "Audio Input",
+            name: I18nService.tr("Audio Input"),
             icon: "mic",
             iconOff: "mic_off",
             toggled: !micMuted,
-            statusText: micMuted ? "Muted" : "Enabled",
+            statusText: micMuted ? I18nService.tr("Muted") : I18nService.tr("Enabled"),
             action: () => Audio.toggleMicMute(),
             hasDetails: true,
             detailsAction: () => {
@@ -207,63 +475,52 @@ Item {
             }
         },
         "powerProfile": {
-            name: "Power Profile",
+            name: I18nService.tr("Power Profile"),
             icon: powerProfileIcon,
             iconOff: powerProfileIcon,
             toggled: PowerProfileService.currentProfile !== "daily",
-            statusText: PowerProfileService.currentProfile === "performance" ? "Performance" : PowerProfileService.currentProfile === "balanced" ? "Balanced" : "Power Saving",
+            statusText: PowerProfileService.currentProfile === "performance" ? I18nService.tr("Performance") : PowerProfileService.currentProfile === "balanced" ? I18nService.tr("Balanced") : I18nService.tr("Power Saving"),
             action: () => PowerProfileService.cycle(),
             hasDetails: true,
             detailsAction: () => { root.showPowerProfilePanel = true }
         },
-        "windowLayout": {
-            name: "Window Layout",
-            icon: root.layoutIcon,
-            iconOff: root.layoutIcon,
-            toggled: true,
-            statusText: root.layoutDisplayName,
-            action: () => HyprlandData.cycleLayout(true),
-            hasDetails: true,
-            detailsAction: () => { root.showWindowLayoutPanel = true },
-            altAction: () => { root.showWindowLayoutPanel = true }
-        },
         "gameMode": {
-            name: "Game Mode",
+            name: I18nService.tr("Game Mode"),
             icon: "gamepad",
             iconOff: "gamepad",
             toggled: GameMode.active,
-            statusText: GameMode.active ? "On" : "Off",
+            statusText: GameMode.active ? I18nService.tr("On") : I18nService.tr("Off"),
             action: () => GameMode.toggle()
         },
         "colorPicker": {
-            name: "Color Picker",
+            name: I18nService.tr("Color Picker"),
             icon: "colorize",
             iconOff: "colorize",
             toggled: false,
-            statusText: "Pick",
+            statusText: I18nService.tr("Pick"),
             action: () => {
                 root.close();
                 Functions.General.delayedAction(300, () => Quickshell.execDetached(["hyprpicker", "-a"]));
             }
         },
         "screenSnip": {
-            name: "Screen Snip",
+            name: I18nService.tr("Screen Snip"),
             icon: "screenshot_region",
             iconOff: "screenshot_region",
             toggled: false,
-            statusText: "Capture",
+            statusText: I18nService.tr("Capture"),
             action: () => {
                 root.close();
                 Functions.General.delayedAction(300, () => RegionService.screenshot());
             }
         },
         "screenRecord": {
-            name: ScreenRecord.active ? "Recording" : "Record Screen",
+            name: ScreenRecord.active ? I18nService.tr("Recording") : I18nService.tr("Record Screen"),
             icon: "screen_record",
             iconOff: "screen_record",
             toggled: ScreenRecord.active,
-            statusText: ScreenRecord.active ? "Tap to save" : ScreenRecord.modeLabel,
-            tooltipText: ScreenRecord.active ? "Tap to save" : ("Mode: " + ScreenRecord.modeLabel),
+            statusText: ScreenRecord.active ? I18nService.tr("Tap to save") : ScreenRecord.modeLabel,
+            tooltipText: ScreenRecord.active ? I18nService.tr("Tap to save") : (I18nService.tr("Mode: ") + ScreenRecord.modeLabel),
             action: () => {
                 if (ScreenRecord.active) ScreenRecord.stop();
                 else {
@@ -282,34 +539,45 @@ Item {
             }
         },
         "musicRecognition": {
-            name: "Identify Music",
+            name: I18nService.tr("Identify Music"),
             icon: SongRec.running ? "music_cast" : (SongRec.monitorSource === SongRec.MonitorSource.Monitor ? "music_note" : "frame_person_mic"),
             iconOff: "music_note",
             toggled: SongRec.running,
-            statusText: SongRec.running ? "Listening..." : (SongRec.monitorSource === SongRec.MonitorSource.Monitor ? "System" : "Mic"),
+            statusText: SongRec.running ? I18nService.tr("Listening...") : (SongRec.monitorSource === SongRec.MonitorSource.Monitor ? I18nService.tr("System") : I18nService.tr("Mic")),
             action: () => SongRec.toggleRunning(),
             altAction: () => SongRec.toggleMonitorSource(),
-            tooltipText: "Mode: " + (SongRec.running ? "Listening" : "Idle") + " (" + SongRec.monitorSourceString + ")"
+            tooltipText: I18nService.tr("Mode: ") + (SongRec.running ? I18nService.tr("Listening") : I18nService.tr("Idle")) + " (" + SongRec.monitorSourceString + ")"
         },
         "easyEffects": {
-            name: "EasyEffects",
+            name: I18nService.tr("EasyEffects"),
             icon: "graphic_eq",
             iconOff: "graphic_eq",
             toggled: EasyEffects.active,
             available: EasyEffects.available,
-            statusText: EasyEffects.active ? "On" : "Off",
+            statusText: EasyEffects.active ? I18nService.tr("On") : I18nService.tr("Off"),
             action: () => EasyEffects.toggle(),
             altAction: () => Quickshell.execDetached(["bash", "-c", "flatpak run com.github.wwmm.easyeffects || easyeffects"])
         },
         "conservationMode": {
-            name: "Conservation",
+            name: I18nService.tr("Conservation"),
             icon: "battery_charging_80",
             iconOff: "battery_charging_full",
             toggled: ConservationMode.active,
             available: ConservationMode.available,
-            statusText: ConservationMode.active ? "On" : "Off",
+            statusText: ConservationMode.active ? I18nService.tr("On") : I18nService.tr("Off"),
             action: () => ConservationMode.toggle(),
-            tooltipText: "Lenovo Battery Conservation Mode"
+            tooltipText: I18nService.tr("Lenovo Battery Conservation Mode")
+        },
+        "windowLayout": {
+            name: "Window Layout",
+            icon: root.layoutIcon,
+            iconOff: root.layoutIcon,
+            toggled: true,
+            statusText: root.layoutDisplayName,
+            action: () => HyprlandData.cycleLayout(true),
+            hasDetails: true,
+            detailsAction: () => { root.showWindowLayoutPanel = true },
+            altAction: () => { root.showWindowLayoutPanel = true }
         },
         "obsidianSync": {
             name: "Sync Obsidian",
@@ -366,10 +634,10 @@ Item {
     // ── Toggle data (matching example pattern exactly) ──
     readonly property list<string> availableToggleTypes: [
         "wifi", "bluetooth", "dnd", "darkMode", "caffeine", "nightLight",
-        "warp", "audioOutput", "audioInput", "powerProfile",
+        "warp", "audioOutput", "audioInput", "powerProfile", "windowLayout",
         "gameMode", "colorPicker", "screenSnip", "screenRecord",
-        "musicRecognition", "easyEffects", "conservationMode", "obsidianSync", "restartShell", "vpnUcm", "autoRotation",
-        "autoHideBar"
+        "musicRecognition", "easyEffects", "conservationMode",
+        "obsidianSync", "vpnUcm", "autoRotation", "autoHideBar", "restartShell"
     ]
     readonly property list<var> toggles: Config.options.quickSettings.toggles
     readonly property list<var> toggleRows: toggleRowsForList(toggles)
@@ -411,6 +679,94 @@ Item {
         return rows;
     }
 
+    // ── Keyboard grid model (geometry-based: operates on the actual rendered toggles) ──
+    readonly property bool gridAvailable: root.toggleRows.length > 0
+
+    function gridDelegateKeys() {
+        const keys = [];
+        for (const k in root._toggleDelegates) {
+            const d = root._toggleDelegates[k];
+            if (d && d.visible) keys.push(k);
+        }
+        return keys;
+    }
+
+    function gridStructure() {
+        const island = toggleGridIsland;
+        if (!island) return [];
+        const entries = [];
+        for (const k in root._toggleDelegates) {
+            const d = root._toggleDelegates[k];
+            if (!d || !d.visible) continue;
+            let p = null;
+            try { p = d.mapToItem(island, 0, 0); } catch (e) { continue; }
+            if (!p) continue;
+            entries.push({ idx: k, x: p.x, y: p.y, w: d.width, h: d.height });
+        }
+        const buckets = [];
+        const ys = [];
+        for (const e of entries) {
+            let placed = false;
+            for (let r = 0; r < ys.length; r++) {
+                if (Math.abs(e.y - ys[r]) <= 2) { buckets[r].push(e); placed = true; break; }
+            }
+            if (!placed) { ys.push(e.y); buckets.push([e]); }
+        }
+        const order = ys.map((y, r) => r).sort((a, b) => ys[a] - ys[b]);
+        return order.map(r => buckets[r].slice().sort((a, b) => a.x - b.x));
+    }
+
+    function isGridTopRow() {
+        const grid = root.gridStructure();
+        if (grid.length === 0) return false;
+        return grid[0].some(c => c.idx === root.navGridType);
+    }
+
+    function gridMove(dr, dc) {
+        const grid = root.gridStructure();
+        if (grid.length === 0) return "";
+        let curRow = -1;
+        let curIdx = -1;
+        for (let r = 0; r < grid.length && curRow < 0; r++) {
+            for (let c = 0; c < grid[r].length; c++) {
+                if (grid[r][c].idx === root.navGridType) { curRow = r; curIdx = c; break; }
+            }
+        }
+        if (curRow < 0) { root.navGridType = grid[0][0].idx; return ""; }
+        const cur = grid[curRow][curIdx];
+        if (dr !== 0) {
+            const tr = curRow + dr;
+            if (tr < 0 || tr >= grid.length) return "";
+            const myStart = cur.x;
+            const myEnd = cur.x + cur.w;
+            const myCenter = cur.x + cur.w / 2;
+            let best = "";
+            let bestScore = -Infinity;
+            for (const f of grid[tr]) {
+                const overlap = Math.max(0, Math.min(f.x + f.w, myEnd) - Math.max(f.x, myStart));
+                const fCenter = f.x + f.w / 2;
+                const score = overlap * 10000 - Math.abs(fCenter - myCenter);
+                if (score > bestScore) { bestScore = score; best = f.idx; }
+            }
+            return best;
+        }
+        const target = dc > 0 ? curIdx + 1 : curIdx - 1;
+        if (target >= 0 && target < grid[curRow].length) return grid[curRow][target].idx;
+        return "";
+    }
+
+    function registerToggleDelegate(type, d) {
+        if (!type) return;
+        root._toggleDelegates[type] = d;
+    }
+
+    function unregisterToggleDelegate(type, d) {
+        if (!type) return;
+        if (d === undefined || root._toggleDelegates[type] === d) {
+            delete root._toggleDelegates[type];
+        }
+    }
+
     // ── VOLUME/MIC WATCHERS ──
     Component.onDestruction: {
         // Cleanup if needed
@@ -418,19 +774,15 @@ Item {
 
 
     // ── CONTENT UI ──
-    StyledFlickable {
-        id: mainFlickable
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: contentColumn.implicitHeight + (20 * Appearance.effectiveScale)
-        clip: true
-
-        ColumnLayout {
-            id: contentColumn
-            x: 10 * Appearance.effectiveScale
-            y: 10 * Appearance.effectiveScale
-            width: mainFlickable.width - (20 * Appearance.effectiveScale)
-            spacing: 12 * Appearance.effectiveScale
+    ColumnLayout {
+        id: contentColumn
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
+            margins: 10 * Appearance.effectiveScale
+        }
+        spacing: 12 * Appearance.effectiveScale
 
         // Main QS Header / Banner
         Loader {
@@ -444,7 +796,7 @@ Item {
             id: normalHeaderComponent
             Rectangle {
                 implicitHeight: 64 * Appearance.effectiveScale
-                radius: Appearance.rounding.panel
+                radius: Appearance.rounding.large
                 color: Appearance.colors.colLayer1
 
                 RowLayout {
@@ -463,9 +815,9 @@ Item {
                             anchors.fill: parent
                             source: {
                                 const profPath = Config.options.profile?.avatarPicture;
-                                if (profPath && profPath !== "") return "file://" + Functions.FileUtils.expandHomePath(profPath);
+                                if (profPath && profPath !== "") return "file://" + profPath;
                                 const cfgPath = Config.options.bar?.avatar_path;
-                                if (cfgPath && cfgPath !== "") return "file://" + Functions.FileUtils.expandHomePath(cfgPath);
+                                if (cfgPath && cfgPath !== "") return "file://" + cfgPath;
                                 if (SystemInfo.userAvatarValid) return "file://" + SystemInfo.userAvatarPath;
                                 return "";
                             }
@@ -502,7 +854,7 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.close()
-                                GlobalStates.settingsPageIndex = 8
+                                GlobalStates.settingsPageIndex = 9
                                 GlobalStates.activateSettings()
                             }
                         }
@@ -528,10 +880,11 @@ Item {
                         StyledText {
                             text: {
                                 const descMode = Config.options.profile?.descriptionText || "::distro::";
-                                if (descMode === "::uptime::") return "Up " + DateTime.uptime;
+                                if (descMode === "::uptime::") return I18nService.tr("Up ") + DateTime.uptime;
                                 return SystemInfo.distroName || "Linux System";
                             }
                             font.pixelSize: Appearance.font.pixelSize.smaller
+                            font.family: Appearance.font.family.numbers
                             color: Appearance.m3colors.m3outline
                         }
                     }
@@ -541,32 +894,14 @@ Item {
                         spacing: 4 * Appearance.effectiveScale
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
-                            onClicked: {
-                                root.close()
-                                GlobalStates.carouselWallpaperPickerOpen = true
-                            }
-                            MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: "view_carousel"
-                                iconSize: 18 * Appearance.effectiveScale
-                                color: Appearance.m3colors.m3onSurface
-                            }
-                            StyledToolTip { text: "Wallpaper Carousel" }
-                        }
-
-                        RippleButton {
-                            implicitWidth: 36 * Appearance.effectiveScale
-                            implicitHeight: 36 * Appearance.effectiveScale
-                            buttonRadius: 18 * Appearance.effectiveScale
-                            colBackground: "transparent"
-                            colBackgroundHover: Appearance.colors.colLayer2
-                            colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderWallpaper"
                             onClicked: {
                                 root.close()
                                 GlobalStates.wallpaperSelectorTarget = "desktop"
@@ -578,16 +913,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "Change Wallpaper" }
+                            StyledToolTip { text: I18nService.tr("Change Wallpaper") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: root.editMode ? Appearance.m3colors.m3primaryContainer : "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderEdit"
                             onClicked: GlobalStates.quickSettingsEditMode = !GlobalStates.quickSettingsEditMode
                             MaterialSymbol {
                                 anchors.centerIn: parent
@@ -595,16 +932,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: root.editMode ? Appearance.m3colors.m3onPrimaryContainer : Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: root.editMode ? "Done Editing" : "Edit Toggles" }
+                            StyledToolTip { text: root.editMode ? I18nService.tr("Done Editing") : I18nService.tr("Edit Toggles") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderSettings"
                             onClicked: {
                                 GlobalStates.quickSettingsOpen = false
                                 GlobalStates.activateSettings()
@@ -615,16 +954,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "System Settings" }
+                            StyledToolTip { text: I18nService.tr("System Settings") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderPower"
                             onClicked: {
                                 GlobalStates.quickSettingsOpen = false
                                 GlobalStates.sessionOpen = true
@@ -635,7 +976,7 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "Power Menu" }
+                            StyledToolTip { text: I18nService.tr("Power Menu") }
                         }
                     }
                 }
@@ -646,7 +987,7 @@ Item {
             id: bannerComponent
             Rectangle {
                 implicitHeight: 180 * Appearance.effectiveScale
-                radius: Appearance.rounding.panel
+                radius: Appearance.rounding.large
                 color: Appearance.colors.colLayer1
                 clip: true
 
@@ -654,10 +995,9 @@ Item {
                     id: bannerImgRect
                     anchors {
                         top: parent.top; left: parent.left; right: parent.right
-                        topMargin: 2; leftMargin: 2; rightMargin: 2
                     }
                     height: 120 * Appearance.effectiveScale
-                    radius: parent.radius - 2
+                    radius: parent.radius
                     color: "transparent"
 
                     StyledImage {
@@ -681,141 +1021,111 @@ Item {
                     }
                 }
 
-                // Bottom area: avatar + identity (left), buttons (right), vertically centered
-                Item {
+                // Identity (bottom-left, floating avatar + text below like end4-pC)
+                Column {
                     anchors {
-                        top: bannerImgRect.bottom
                         left: parent.left
-                        right: parent.right
                         bottom: parent.bottom
+                        leftMargin: 12 * Appearance.effectiveScale
+                        bottomMargin: 8 * Appearance.effectiveScale
                     }
+                    spacing: 1 * Appearance.effectiveScale
 
-                    RowLayout {
-                        anchors {
-                            left: parent.left
-                            right: buttonsRow.left
-                            verticalCenter: parent.verticalCenter
-                            leftMargin: 12 * Appearance.effectiveScale
-                            rightMargin: 8 * Appearance.effectiveScale
-                        }
-                        spacing: 10 * Appearance.effectiveScale
+                    Rectangle {
+                        width: 48 * Appearance.effectiveScale
+                        height: 48 * Appearance.effectiveScale
+                        radius: width / 2
+                        color: Appearance.colors.colPrimaryContainer
 
-                        Rectangle {
-                            width: 44 * Appearance.effectiveScale
-                            height: 44 * Appearance.effectiveScale
-                            radius: width / 2
-                            color: Appearance.colors.colPrimaryContainer
-
-                            Image {
-                                id: bannerAvatar
-                                anchors.fill: parent
-                                source: {
-                                    const profPath = Config.options.profile?.avatarPicture;
-                                    if (profPath && profPath !== "") return "file://" + Functions.FileUtils.expandHomePath(profPath);
-                                    const cfgPath = Config.options.bar?.avatar_path;
-                                    if (cfgPath && cfgPath !== "") return "file://" + Functions.FileUtils.expandHomePath(cfgPath);
-                                    if (SystemInfo.userAvatarValid) return "file://" + SystemInfo.userAvatarPath;
-                                    return "";
-                                }
-                                sourceSize: Qt.size(44 * Appearance.effectiveScale, 44 * Appearance.effectiveScale)
-                                fillMode: Image.PreserveAspectCrop
-                                layer.enabled: true
-                                layer.effect: OpacityMask {
-                                    maskSource: Rectangle {
-                                        width: 44 * Appearance.effectiveScale
-                                        height: 44 * Appearance.effectiveScale
-                                        radius: 22 * Appearance.effectiveScale
-                                    }
-                                }
-                                onStatusChanged: {
-                                    if (status === Image.Error) visible = false
+                        Image {
+                            id: bannerAvatar
+                            anchors.fill: parent
+                            source: {
+                                const profPath = Config.options.profile?.avatarPicture;
+                                if (profPath && profPath !== "") return "file://" + profPath;
+                                const cfgPath = Config.options.bar?.avatar_path;
+                                if (cfgPath && cfgPath !== "") return "file://" + cfgPath;
+                                if (SystemInfo.userAvatarValid) return "file://" + SystemInfo.userAvatarPath;
+                                return "";
+                            }
+                            sourceSize: Qt.size(48 * Appearance.effectiveScale, 48 * Appearance.effectiveScale)
+                            fillMode: Image.PreserveAspectCrop
+                            layer.enabled: true
+                            layer.effect: OpacityMask {
+                                maskSource: Rectangle {
+                                    width: 48 * Appearance.effectiveScale
+                                    height: 48 * Appearance.effectiveScale
+                                    radius: 24 * Appearance.effectiveScale
                                 }
                             }
-
-                            MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: "account_circle"
-                                iconSize: 28 * Appearance.effectiveScale
-                                color: Appearance.colors.colOnPrimaryContainer
-                                visible: bannerAvatar.status === Image.Error
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.close()
-                                    GlobalStates.settingsPageIndex = 8
-                                    GlobalStates.activateSettings()
-                                }
+                            onStatusChanged: {
+                                if (status === Image.Error) visible = false
                             }
                         }
 
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: -2 * Appearance.effectiveScale
-
-                            StyledText {
-                                text: {
-                                    const displayName = Config.options.profile?.displayName;
-                                    if (displayName && displayName !== "") return displayName;
-                                    return SystemInfo.realName || SystemInfo.username;
-                                }
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnLayer1
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-
-                            StyledText {
-                                text: {
-                                    const descMode = Config.options.profile?.descriptionText || "::distro::";
-                                    if (descMode === "::uptime::") return "Up " + DateTime.uptime;
-                                    return SystemInfo.distroName || "Linux System";
-                                }
-                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                color: Appearance.m3colors.m3outline
-                            }
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "account_circle"
+                            iconSize: 28 * Appearance.effectiveScale
+                            color: Appearance.colors.colOnPrimaryContainer
+                            visible: bannerAvatar.status === Image.Error
                         }
-                    }
 
-                    Row {
-                        id: buttonsRow
-                        anchors {
-                            right: parent.right
-                            verticalCenter: parent.verticalCenter
-                            rightMargin: 12 * Appearance.effectiveScale
-                        }
-                        spacing: 4 * Appearance.effectiveScale
-
-                        RippleButton {
-                            implicitWidth: 36 * Appearance.effectiveScale
-                            implicitHeight: 36 * Appearance.effectiveScale
-                            buttonRadius: 18 * Appearance.effectiveScale
-                            colBackground: "transparent"
-                            colBackgroundHover: Appearance.colors.colLayer2
-                            colRipple: Appearance.colors.colLayer2Active
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.close()
-                                GlobalStates.carouselWallpaperPickerOpen = true
+                                GlobalStates.settingsPageIndex = 9
+                                GlobalStates.activateSettings()
                             }
-                            MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: "view_carousel"
-                                iconSize: 18 * Appearance.effectiveScale
-                                color: Appearance.m3colors.m3onSurface
-                            }
-                            StyledToolTip { text: "Wallpaper Carousel" }
                         }
+                    }
+
+                    StyledText {
+                        text: {
+                            const displayName = Config.options.profile?.displayName;
+                            if (displayName && displayName !== "") return displayName;
+                            return SystemInfo.realName || SystemInfo.username;
+                        }
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.weight: Font.DemiBold
+                        color: Appearance.colors.colOnLayer1
+                        elide: Text.ElideRight
+                    }
+
+                    StyledText {
+                        text: {
+                            const descMode = Config.options.profile?.descriptionText || "::distro::";
+                            if (descMode === "::uptime::") return I18nService.tr("Up ") + DateTime.uptime;
+                            return SystemInfo.distroName || "Linux System";
+                        }
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.family: Appearance.font.family.numbers
+                        color: Appearance.colors.colOnLayer1
+                        opacity: 0.6
+                    }
+                }
+
+                Row {
+                    id: buttonsRow
+                    anchors {
+                        right: parent.right
+                        bottom: parent.bottom
+                        rightMargin: 12 * Appearance.effectiveScale
+                        bottomMargin: 8 * Appearance.effectiveScale
+                    }
+                    spacing: 4 * Appearance.effectiveScale
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderWallpaper"
                             onClicked: {
                                 root.close()
                                 GlobalStates.wallpaperSelectorTarget = "desktop"
@@ -827,16 +1137,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "Change Wallpaper" }
+                            StyledToolTip { text: I18nService.tr("Change Wallpaper") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: root.editMode ? Appearance.m3colors.m3primaryContainer : "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderEdit"
                             onClicked: GlobalStates.quickSettingsEditMode = !GlobalStates.quickSettingsEditMode
                             MaterialSymbol {
                                 anchors.centerIn: parent
@@ -844,16 +1156,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: root.editMode ? Appearance.m3colors.m3onPrimaryContainer : Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: root.editMode ? "Done Editing" : "Edit Toggles" }
+                            StyledToolTip { text: root.editMode ? I18nService.tr("Done Editing") : I18nService.tr("Edit Toggles") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderSettings"
                             onClicked: {
                                 GlobalStates.quickSettingsOpen = false
                                 GlobalStates.activateSettings()
@@ -864,16 +1178,18 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "System Settings" }
+                            StyledToolTip { text: I18nService.tr("System Settings") }
                         }
 
                         RippleButton {
+                            focusPolicy: Qt.NoFocus
                             implicitWidth: 36 * Appearance.effectiveScale
                             implicitHeight: 36 * Appearance.effectiveScale
                             buttonRadius: 18 * Appearance.effectiveScale
                             colBackground: "transparent"
                             colBackgroundHover: Appearance.colors.colLayer2
                             colRipple: Appearance.colors.colLayer2Active
+                            objectName: "qsHeaderPower"
                             onClicked: {
                                 GlobalStates.quickSettingsOpen = false
                                 GlobalStates.sessionOpen = true
@@ -884,11 +1200,10 @@ Item {
                                 iconSize: 18 * Appearance.effectiveScale
                                 color: Appearance.m3colors.m3onSurface
                             }
-                            StyledToolTip { text: "Power Menu" }
+                            StyledToolTip { text: I18nService.tr("Power Menu") }
                         }
                     }
                 }
-            }
         }
 
         // ── Performance Stats Island ──
@@ -916,6 +1231,7 @@ Item {
                     id: brightnessSlider
                     Layout.fillWidth: true
                     configuration: StyledSlider.Configuration.M
+                    showTrailingDot: false
                     visible: true
                     readonly property real gammaBoundary: 0.3
                     readonly property bool dimming: Hyprsunset.gamma !== 100
@@ -931,6 +1247,16 @@ Item {
                     value: dimming
                         ? (Hyprsunset.gamma - Hyprsunset.gammaLowerLimit) / (100 - Hyprsunset.gammaLowerLimit) * gammaBoundary
                         : gammaBoundary + (mon ? mon.brightness * (1 - gammaBoundary) : 0)
+                        
+                    tooltipContent: {
+                        if (value >= gammaBoundary) {
+                            return Math.round((value - gammaBoundary) / (1 - gammaBoundary) * 100) + "%";
+                        } else {
+                            const g = (value / gammaBoundary) * (100 - Hyprsunset.gammaLowerLimit) + Hyprsunset.gammaLowerLimit;
+                            return Math.round(g) + "% Dim";
+                        }
+                    }
+                        
                     onMoved: {
                         if (value >= gammaBoundary) {
                             const b = (value - gammaBoundary) / (1 - gammaBoundary);
@@ -953,6 +1279,7 @@ Item {
                             id: volumeSlider
                             Layout.fillWidth: true
                             configuration: StyledSlider.Configuration.M
+                            showTrailingDot: false
                             visible: true
                             from: 0.0
                             to: 1.0
@@ -966,6 +1293,7 @@ Item {
                             id: micSlider
                             Layout.fillWidth: true
                             configuration: StyledSlider.Configuration.M
+                            showTrailingDot: false
                             visible: true
                             from: 0.0
                             to: 1.0
@@ -977,11 +1305,19 @@ Item {
             }
         }
 
-    component QuickSlider: StyledSlider { 
+    component QuickSlider: StyledSlider {
         id: quickSlider
+        focusPolicy: Qt.NoFocus
         required property string materialSymbol
         property string secondaryMaterialSymbol
-        configuration: StyledSlider.Configuration.L
+        configuration: StyledSlider.Configuration.M
+        
+        // Override default M configuration for QS specifically
+        trackWidth: 36 * Appearance.effectiveScale
+        handleHeight: 48 * Appearance.effectiveScale
+        trackRadius: 12 * Appearance.effectiveScale
+        insetIconSize: 22 * Appearance.effectiveScale
+        
         stopIndicatorValues: []
         
         MaterialSymbol {
@@ -992,7 +1328,7 @@ Item {
                 right: nearFull ? quickSlider.handle.right : parent.right
                 rightMargin: icon.nearFull ? 16 * Appearance.effectiveScale : 10 * Appearance.effectiveScale
             }
-            iconSize: 20 * Appearance.effectiveScale
+            iconSize: quickSlider.insetIconSize
             color: nearFull ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
             text: quickSlider.materialSymbol
 
@@ -1014,7 +1350,7 @@ Item {
                 right: nearIcon ? quickSlider.handle.right : parent.right
                 rightMargin: nearIcon ? 14 * Appearance.effectiveScale : (1 - iconLocation) * quickSlider.effectiveDraggingWidth + quickSlider.rightPadding + 8 * Appearance.effectiveScale
             }
-            iconSize: 20 * Appearance.effectiveScale
+            iconSize: quickSlider.insetIconSize
             color: quickSlider.value >= iconLocation - 0.1 ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
             text: secondaryMaterialSymbol
 
@@ -1029,6 +1365,7 @@ Item {
 
         // ── Toggle Grid Island ──
         Rectangle {
+            id: toggleGridIsland
             Layout.fillWidth: true
             implicitHeight: toggleColumn.implicitHeight + (root.togglePadding * 2)
             radius: Appearance.rounding.large
@@ -1060,6 +1397,10 @@ Item {
                             width: parent.width
                             spacing: root.toggleSpacing
 
+                            // Shared press state for the toggle squeeze effect
+                            property int pressedIndex: -1
+                            readonly property int rowToggleCount: modelData?.length ?? 0
+
                             Repeater {
                                 model: ScriptModel {
                                     values: toggleRow?.modelData ?? []
@@ -1076,6 +1417,9 @@ Item {
                                     baseCellWidth: root.baseCellWidth
                                     baseCellHeight: root.baseCellHeight
                                     cellSpacing: root.toggleSpacing
+                                    keyboardHost: root
+                                    rowIndex: index
+                                    rowCoordinator: toggleRow
 
                                     onOpenDetails: {
                                         const type = modelData.type
@@ -1089,12 +1433,12 @@ Item {
                                             root.showNightModePanel = true
                                             return
                                         }
-                                        if (type === "windowLayout") {
-                                            root.showWindowLayoutPanel = true
-                                            return
-                                        }
                                         if (type === "caffeine") {
                                             root.showCaffeinePanel = true
+                                            return
+                                        }
+                                        if (type === "windowLayout") {
+                                            root.showWindowLayoutPanel = true
                                             return
                                         }
                                         const data = root.allToggles[type]
@@ -1119,7 +1463,7 @@ Item {
                         spacing: 8 * Appearance.effectiveScale
 
                         StyledText {
-                            text: "Available toggles"
+                            text: I18nService.tr("Available toggles")
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.Medium
                             color: Appearance.m3colors.m3outline
@@ -1141,6 +1485,10 @@ Item {
                                     width: parent.width
                                     spacing: root.toggleSpacing
 
+                                    // Shared press state for the toggle squeeze effect
+                                    property int pressedIndex: -1
+                                    readonly property int rowToggleCount: modelData?.length ?? 0
+
                                     Repeater {
                                         model: ScriptModel {
                                             values: unusedRow?.modelData ?? []
@@ -1157,6 +1505,8 @@ Item {
                                             baseCellWidth: root.baseCellWidth
                                             baseCellHeight: root.baseCellHeight
                                             cellSpacing: root.toggleSpacing
+                                            rowIndex: index
+                                            rowCoordinator: unusedRow
                                         }
                                     }
                                     Item { Layout.fillWidth: true }
@@ -1195,7 +1545,7 @@ Item {
                     }
 
                     StyledText {
-                        text: `Microphone is being used by <b>${Privacy.microphoneApp}</b>`
+                        text: I18nService.tr("Microphone is being used by ") + `<b>${Privacy.microphoneApp}</b>`
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.m3colors.m3onSurface
                         Layout.fillWidth: true
@@ -1215,7 +1565,7 @@ Item {
                     }
 
                     StyledText {
-                        text: `Screen is being shared by <b>${Privacy.screensharingApp}</b>`
+                        text: I18nService.tr("Screen is being shared by ") + `<b>${Privacy.screensharingApp}</b>`
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.m3colors.m3onSurface
                         Layout.fillWidth: true
@@ -1245,7 +1595,7 @@ Item {
                     // Add/Remove
                     RowLayout {
                         spacing: 8 * Appearance.effectiveScale
-                        StyledText { text: "Add/Remove"; font.pixelSize: Math.round(10 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1 }
+                        StyledText { text: I18nService.tr("Add/Remove"); font.pixelSize: Appearance.font.pixelSize.smallest; color: Appearance.colors.colOnLayer1 }
                         Rectangle {
                             width: 44 * Appearance.effectiveScale; height: 18 * Appearance.effectiveScale; radius: 4 * Appearance.effectiveScale
                             color: Appearance.m3colors.m3surfaceVariant
@@ -1256,31 +1606,77 @@ Item {
                     // Resize
                     RowLayout {
                         spacing: 8 * Appearance.effectiveScale
-                        StyledText { text: "Resize"; font.pixelSize: Math.round(10 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1 }
+                        StyledText { text: I18nService.tr("Resize"); font.pixelSize: Appearance.font.pixelSize.smallest; color: Appearance.colors.colOnLayer1 }
                         Rectangle {
-                            width: 44 * Appearance.effectiveScale; height: 18 * Appearance.effectiveScale; radius: 4 * Appearance.effectiveScale
+                            width: 74 * Appearance.effectiveScale; height: 18 * Appearance.effectiveScale; radius: 4 * Appearance.effectiveScale
                             color: Appearance.m3colors.m3surfaceVariant
-                            StyledText { anchors.centerIn: parent; text: "RClick"; font.pixelSize: Math.round(9 * Appearance.effectiveScale); font.weight: Font.DemiBold }
+                            StyledText { anchors.centerIn: parent; text: I18nService.tr("RClick / Drag"); font.pixelSize: Math.round(9 * Appearance.effectiveScale); font.weight: Font.DemiBold }
                         }
                     }
-
 
                     // Move
                     RowLayout {
                         spacing: 8 * Appearance.effectiveScale
-                        StyledText { text: "Move"; font.pixelSize: Math.round(10 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1 }
+                        StyledText { text: I18nService.tr("Move"); font.pixelSize: Appearance.font.pixelSize.smallest; color: Appearance.colors.colOnLayer1 }
                         Rectangle {
                             width: 38 * Appearance.effectiveScale; height: 18 * Appearance.effectiveScale; radius: 4 * Appearance.effectiveScale
                             color: Appearance.m3colors.m3surfaceVariant
-                            StyledText { anchors.centerIn: parent; text: "Scroll"; font.pixelSize: Math.round(10 * Appearance.effectiveScale); font.weight: Font.DemiBold }
+                            StyledText { anchors.centerIn: parent; text: "Scroll"; font.pixelSize: Appearance.font.pixelSize.smallest; font.weight: Font.DemiBold }
                         }
                     }
                 }
             }
 
         }
+
     }
-}
+
+    // ── Keyboard focus ring ──
+    Rectangle {
+        id: navRing
+        property Item targetItem: null
+
+        readonly property real pad: 4 * Appearance.effectiveScale
+
+        // Absolute position resolved by walking up the parent chain; the
+        // binding reads x/y along the way so it stays reactive to layout
+        // changes — including the animated width of a squeezed toggle.
+        function mapToRootX(item) {
+            let x = 0;
+            for (let it = item; it && it !== root; it = it.parent) x += it.x;
+            return x;
+        }
+        function mapToRootY(item) {
+            let y = 0;
+            for (let it = item; it && it !== root; it = it.parent) y += it.y;
+            return y;
+        }
+
+        visible: false
+        z: 999
+        enabled: false
+        color: "transparent"
+        border.width: Math.max(1, 2 * Appearance.effectiveScale)
+        border.color: Appearance.m3colors.m3primary
+        opacity: 0.9
+
+        x: targetItem ? mapToRootX(targetItem) - pad : 0
+        y: targetItem ? mapToRootY(targetItem) - pad : 0
+        width: targetItem ? targetItem.width + pad * 2 : 0
+        height: targetItem ? targetItem.height + pad * 2 : 0
+        // Mirror the target's own corner shape so pills get pill rings
+        radius: {
+            const r = (targetItem && targetItem.buttonRadius !== undefined)
+                ? targetItem.buttonRadius + pad
+                : 12 * Appearance.effectiveScale;
+            return Math.min(r, height / 2);
+        }
+
+        // No geometry Behaviors: bindings above must track the target 1:1 so
+        // the ring stays in lockstep with squeeze animations instead of
+        // trailing behind them. Only the visibility fade is animated.
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+    }
 
     // ════════════════════════════════════════
     //            DETAIL PANELS
@@ -1290,7 +1686,9 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showWifiPanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: WifiPanel {
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showWifiPanel = false
         }
     }
@@ -1299,7 +1697,9 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showBluetoothPanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: BluetoothPanel {
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showBluetoothPanel = false
         }
     }
@@ -1308,10 +1708,12 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showAudioOutputPanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: AudioPanel {
             isSink: true
             panelTitle: "Audio Output"
             panelIcon: "volume_up"
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showAudioOutputPanel = false
         }
     }
@@ -1320,10 +1722,12 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showAudioInputPanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: AudioPanel {
             isSink: false
             panelTitle: "Audio Input"
             panelIcon: "mic"
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showAudioInputPanel = false
         }
     }
@@ -1332,7 +1736,9 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showNightModePanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: NightModePanel {
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showNightModePanel = false
         }
     }
@@ -1341,10 +1747,23 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showPowerProfilePanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: PowerProfilePanel {
             currentMode: PowerProfileService.currentProfile
+            inheritedNav: root.panelOpenedViaKeyboard
             onSetProfile: (id) => PowerProfileService.setProfile(id)
             onDismiss: root.showPowerProfilePanel = false
+        }
+    }
+
+    // Notification Mode Panel
+    Loader {
+        anchors.fill: parent
+        active: root.showNotificationModePanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
+        sourceComponent: NotificationModePanel {
+            inheritedNav: root.panelOpenedViaKeyboard
+            onDismiss: root.showNotificationModePanel = false
         }
     }
 
@@ -1352,7 +1771,9 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showWindowLayoutPanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: WindowLayoutPanel {
+            inheritedNav: root.panelOpenedViaKeyboard
             onDismiss: root.showWindowLayoutPanel = false
         }
     }
@@ -1361,11 +1782,30 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.showCaffeinePanel
+        onActiveChanged: { if (!active) root.forceActiveFocus(); }
         sourceComponent: CaffeinePanel {
             currentMode: Config.ready ? (Config.options.quickSettings.caffeineMode || (Config.options.quickSettings.caffeineActive ? 1 : 0)) : 0
+            inheritedNav: root.panelOpenedViaKeyboard
             onSetMode: (m) => Idle.applyMode(m)
             onDismiss: root.showCaffeinePanel = false
         }
     }
-}
+    
+    DialogCheatsheet {
+        visible: root.cheatsheetOpen
+        onClosed: root.cheatsheetOpen = false
+        shortcuts: [
+            { key: "Tab / Shift+Tab", action: "Switch Zones (Grid/Sliders)" },
+            { key: "↑ ↓ ← →", action: "Navigate Grid / Adjust Sliders" },
+            { key: "Enter / Space / C", action: "Toggle Setting" },
+            { key: "A", action: "Wallpaper Settings" },
+            { key: "S", action: "Edit Toggles" },
+            { key: "D", action: "Open System Settings" },
+            { key: "F", action: "Power Menu" },
+            { key: "V", action: "Open Details Menu" },
+            { key: "X", action: "Close Details Menu" },
+            { key: "Z", action: "Toggle Power State (Detail Panel)" }
+        ]
+    }
 
+}

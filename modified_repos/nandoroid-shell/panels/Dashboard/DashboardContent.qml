@@ -13,7 +13,8 @@ import Qt5Compat.GraphicalEffects
  *   0: Calendar + Pomodoro (horizontal)
  *   1: Schedule / Calendar Maker
  *   2: Notepad
- *   3: GitHub Profile Tracker
+ *   3: Todo / Kanban
+ *   4: Translator
  */
 Item {
     id: root
@@ -29,23 +30,34 @@ Item {
     }
 
     property bool active: GlobalStates.dashboardOpen
-    property int currentTab: GlobalStates.dashboardActiveTab
+    property int currentTab: 0
     onCurrentTabChanged: {
-        GlobalStates.dashboardActiveTab = currentTab
-        tabHighlight.idx1 = currentTab
-        Qt.callLater(() => { tabHighlight.idx2 = currentTab })
         GlobalStates.closeSubPopups()
     }
     readonly property int tabCount: 6
-    readonly property int tabButtonSize: 44 * Appearance.effectiveScale
-    readonly property int tabStripWidth: tabButtonSize + 16 * Appearance.effectiveScale // button + side padding
+    readonly property int tabStripWidth: 78 * Appearance.effectiveScale // rail box + narrow side padding
+
+    // Per-tab M3 accent pairs (mirrors end4-pC group colors + user GitHub tab)
+    readonly property var dashTabs: {
+        const c = Appearance.colors;
+        const mix = (a, b) => Functions.ColorUtils.mix(a, b, 0.5);
+        return [
+            { name: I18nService.tr("Calendar"), icon: "calendar_today", container: mix(c.colPrimaryContainer, c.colTertiaryContainer), onContainer: mix(c.colOnPrimaryContainer, c.colOnTertiaryContainer), accent: mix(c.colPrimary, c.colTertiary), onAccent: mix(c.colOnPrimary, c.colOnTertiary), count: 0 },
+            { name: I18nService.tr("Schedule"), icon: "event_note", container: c.colSecondaryContainer, onContainer: c.colOnSecondaryContainer, accent: c.colSecondary, onAccent: c.colOnSecondary, count: 0 },
+            { name: I18nService.tr("Notepad"), icon: "edit_note", container: c.colTertiaryContainer, onContainer: c.colOnTertiaryContainer, accent: c.colTertiary, onAccent: c.colOnTertiary, count: 0 },
+            { name: I18nService.tr("Kanban"), icon: "view_kanban", container: mix(c.colPrimaryContainer, c.colSecondaryContainer), onContainer: mix(c.colOnPrimaryContainer, c.colOnSecondaryContainer), accent: mix(c.colPrimary, c.colSecondary), onAccent: mix(c.colOnPrimary, c.colOnSecondary), count: 0 },
+            { name: I18nService.tr("Translate"), icon: "translate", container: mix(c.colSecondaryContainer, c.colTertiaryContainer), onContainer: mix(c.colOnSecondaryContainer, c.colOnTertiaryContainer), accent: mix(c.colSecondary, c.colTertiary), onAccent: mix(c.colOnSecondary, c.colOnTertiary), count: 0 },
+            { name: "GitHub", icon: "code", container: c.colPrimaryContainer, onContainer: c.colOnPrimaryContainer, accent: c.colPrimary, onAccent: c.colOnPrimary, count: 0 }
+        ];
+    }
 
     // The panel itself is centred inside the full-screen-width window
     readonly property int panelWidth: Appearance.sizes.dashboardWidth
     readonly property int panelHeight: Appearance.sizes.dashboardHeight
-    // Corner radius used for the shoulder pieces — match statusbar corner radius
-    readonly property int shoulderRadius: (Config.ready && Config.options.statusBar
-        ? (Config.options.statusBar.backgroundCornerRadius ?? 20) : 20) * Appearance.effectiveScale
+    // Corner radius used for the shoulder pieces — fixed, matches the
+    // statusbar/hug cutout radius (screenRounding, toggleable on/off)
+    readonly property int shoulderRadius: (Config.ready && Config.options.statusBar && (Config.options.statusBar.roundedCorners ?? true))
+        ? Appearance.rounding.screenRounding : 0
 
     // Window is sized exactly for the panel plus shoulder pieces
     implicitWidth: panelWidth + (shoulderRadius * 2)
@@ -53,11 +65,12 @@ Item {
 
     // ── Animation state (State / Transition pattern) ──
     property real panelOpacity: panelBg.opacity
+    property bool _shown: false
 
     states: [
         State {
             name: "visible"
-            when: GlobalStates.dashboardOpen
+            when: root._shown
             PropertyChanges {
                 target: visualContainer
                 y: 0
@@ -85,10 +98,16 @@ Item {
             to: "visible"
             ParallelAnimation {
                 NumberAnimation {
+                    target: visualContainer
+                    property: "y"
+                    from: -20 * Appearance.effectiveScale
+                    to: 0
+                    duration: 300
+                    easing.type: Easing.OutQuart
+                }
+                NumberAnimation {
                     target: panelBg
                     property: "y"
-                    from: -root.panelHeight
-                    to: 0
                     duration: root.showShoulders ? 300 : (Appearance.animation.elementMove.duration || 400)
                     easing.bezierCurve: root.showShoulders ? Appearance.animationCurves.emphasizedDecel : (Appearance.animationCurves.expressiveDefaultSpatial || [0.38, 1.21, 0.22, 1])
                 }
@@ -134,16 +153,16 @@ Item {
     Connections {
         target: GlobalStates
         function onDashboardOpenChanged() {
+            root._shown = GlobalStates.dashboardOpen
             if (GlobalStates.dashboardOpen) {
-                currentTab = GlobalStates.dashboardActiveTab
-                tabHighlight.reset()
+                // Reset tab to default (tab 1 = calendar) when opened
+                currentTab = 0
                 root.forceActiveFocus()
-            } else {
-                GlobalStates.dashboardActiveTab = 0
             }
         }
     }
     // ── Statusbar Background Detection ──
+    // Shoulders connect the panel to the bar when a solid background (Full/Hug) is shown
     readonly property int bgStyle: Config.ready && Config.options.statusBar
         ? (Config.options.statusBar.backgroundStyle ?? 0) : 0
     property bool hasActiveWindows: false
@@ -158,11 +177,9 @@ Item {
             root.updateActiveWindows()
         }
     }
-    
+
     function updateActiveWindows() {
         if (!HyprlandData) return;
-        // Check current workspace based on HyprlandData.activeWorkspace
-        // Since Dashboard is a global window, assume we care about the currently focused monitor's workspace
         const activeWsId = HyprlandData.activeWorkspace?.id;
         root.hasActiveWindows = activeWsId
             ? HyprlandData.windowList.some(w => w.workspace.id === activeWsId && !w.floating)
@@ -180,60 +197,27 @@ Item {
 
     Component.onCompleted: {
         updateActiveWindows()
-        if (GlobalStates.dashboardOpen) root.forceActiveFocus()
+        if (GlobalStates.dashboardOpen) {
+            currentTab = 0
+            root.forceActiveFocus()
+            Qt.callLater(() => { root._shown = true })
+        }
     }
 
-    // ── Visual Container ──
+    // ── Visual Container for Shadow ──
     Item {
         id: visualContainer
-        width: parent.width
-        height: parent.height
-        y: 0
+        anchors.fill: parent
         opacity: panelBg.opacity
 
-        // ── Drop Shadow for Background + Shoulders (Background shape only, preventing UI content blur) ──
-        Item {
-            id: shadowLayer
-            anchors.fill: parent
-            visible: root.showShoulders
-            layer.enabled: root.showShoulders
-            layer.effect: DropShadow {
-                horizontalOffset: 0
-                verticalOffset: 2 * Appearance.effectiveScale
-                radius: 24 * Appearance.effectiveScale
-                samples: 32
-                color: Functions.ColorUtils.applyAlpha(Appearance.colors.colShadow, 0.12)
-                transparentBorder: true
-            }
-
-            Rectangle {
-                id: centerShadowBg
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: panelBg.y
-                width: root.panelWidth
-                height: root.panelHeight
-                topLeftRadius: 0
-                topRightRadius: 0
-                bottomLeftRadius: Appearance.rounding.panel
-                bottomRightRadius: Appearance.rounding.panel
-                color: Appearance.m3colors.m3surfaceContainerLow
-            }
-            RoundCorner {
-                anchors.right: centerShadowBg.left
-                y: panelBg.y
-                implicitSize: root.shoulderRadius
-                corner: RoundCorner.CornerEnum.TopRight
-                color: Appearance.colors.colStatusBarSolid
-                opacity: rightShoulder.opacity
-            }
-            RoundCorner {
-                anchors.left: centerShadowBg.right
-                y: panelBg.y
-                implicitSize: root.shoulderRadius
-                corner: RoundCorner.CornerEnum.TopLeft
-                color: Appearance.colors.colStatusBarSolid
-                opacity: leftShoulder.opacity
-            }
+        layer.enabled: root.showShoulders
+        layer.effect: DropShadow {
+            horizontalOffset: 0
+            verticalOffset: 2 * Appearance.effectiveScale
+            radius: 24 * Appearance.effectiveScale
+            samples: 32
+            color: Functions.ColorUtils.applyAlpha(Appearance.colors.colShadow, 0.12)
+            transparentBorder: true
         }
 
         // ── Main Panel Rectangle ──
@@ -259,9 +243,6 @@ Item {
                 bottomLeftRadius: Appearance.rounding.panel
                 bottomRightRadius: Appearance.rounding.panel
 
-                // MD3 Outline Style (Active when not fused with status bar)
-                border.width: root.showShoulders ? 0 : Math.max(1, 1 * Appearance.effectiveScale)
-                border.color: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onSurface, 0.12)
 
                 // Close internal tooltips/popups when clicking anywhere inside the panel or its padding
                 TapHandler {
@@ -271,18 +252,20 @@ Item {
                 Row {
                     id: mainLayout
                     anchors.fill: parent
-                    // Inner padding
-                    leftPadding: 16 * Appearance.effectiveScale
-                    rightPadding: 16 * Appearance.effectiveScale
-                    topPadding: 16 * Appearance.effectiveScale
-                    bottomPadding: 16 * Appearance.effectiveScale
-                    spacing: 16 * Appearance.effectiveScale
+                    // Inner padding (12px grid, same as content card gaps)
+                    leftPadding: 12 * Appearance.effectiveScale
+                    rightPadding: 12 * Appearance.effectiveScale
+                    topPadding: 12 * Appearance.effectiveScale
+                    bottomPadding: 12 * Appearance.effectiveScale
+                    spacing: 12 * Appearance.effectiveScale
 
-                    // ── Vertical Tab Strip ──
+                    // ── Vertical Navigation Rail (end4-pC group rail style) ──
             Item {
                 id: tabStrip
                 width: root.tabStripWidth
-                height: parent.height
+                // Row padding already offsets y by 12: subtract top+bottom padding
+                // so the strip exactly matches the content area (no double inset)
+                height: parent.height - 24 * Appearance.effectiveScale
 
                 // Scroll to change tab - restricted to tabStrip area
                 MouseArea {
@@ -297,122 +280,13 @@ Item {
                     }
                 }
 
-                // Y-offset where the button group starts (vertically centered)
-                readonly property real buttonsTop: Math.round(
-                    (height - root.tabCount * (root.tabButtonSize + 6 * Appearance.effectiveScale) + 6 * Appearance.effectiveScale) / 2
-                )
-
-                // Card background for the tab buttons
-                Rectangle {
-                    id: tabButtonsCard
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: tabStrip.buttonsTop - 8 * Appearance.effectiveScale
-                    width: root.tabButtonSize + 16 * Appearance.effectiveScale
-                    height: (root.tabButtonSize + 6 * Appearance.effectiveScale) * root.tabCount + 10 * Appearance.effectiveScale
-                    radius: Appearance.rounding.large
-                    color: Appearance.colors.colLayer2
-                    opacity: 0.8
-                }
-
-                // Animated stretch-highlight pill (Ambxst style)
-                Rectangle {
-                    id: tabHighlight
-                    // Centered within the strip, same as the Column's horizontalCenter
-                    x: Math.round((tabStrip.width - root.tabButtonSize) / 2)
-                    width: root.tabButtonSize
-                    radius: 16 * Appearance.effectiveScale
-
-                    // Elastic stretch: idx1 snaps fast, idx2 follows slowly
-                    property int idx1: 0
-                    property int idx2: 0
-                    
-                    function reset() {
-                        idx1 = 0
-                        idx2 = 0
-                    }
-
-                    function getYForIndex(i) {
-                        return tabStrip.buttonsTop + i * (root.tabButtonSize + 6 * Appearance.effectiveScale)
-                    }
-
-                    property real targetY1: getYForIndex(idx1)
-                    property real targetY2: getYForIndex(idx2)
-                    property real animY1: targetY1
-                    property real animY2: targetY2
-
-                    y: Math.min(animY1, animY2)
-                    height: Math.abs(animY2 - animY1) + root.tabButtonSize
-
-                    color: Appearance.colors.colPrimaryContainer
-
-                    Behavior on animY1 {
-                        NumberAnimation { duration: 120; easing.type: Easing.OutSine }
-                    }
-                    Behavior on animY2 {
-                        NumberAnimation { duration: 380; easing.type: Easing.OutCubic }
-                    }
-
-                    onTargetY1Changed: animY1 = targetY1
-                    onTargetY2Changed: animY2 = targetY2
-
-                    onIdx1Changed: { targetY1 = getYForIndex(idx1) }
-                    onIdx2Changed: { targetY2 = getYForIndex(idx2) }
-                }
-
-                // Tab buttons (vertically centered, matching buttonsTop used by highlight)
-                Column {
-                    anchors.top: parent.top
-                    anchors.topMargin: tabStrip.buttonsTop
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 6 * Appearance.effectiveScale
-
-                    Repeater {
-                        model: [
-                            { icon: "calendar_today",  tooltip: "Calendar & Pomodoro" },
-                            { icon: "event_note",       tooltip: "Schedule" },
-                            { icon: "edit_note",        tooltip: "Notepad" },
-                            { icon: "timer",            tooltip: "Cronómetro / Temporizador" },
-                            { icon: "translate",        tooltip: "Translator" },
-                            { icon: "code",             tooltip: "GitHub" }
-                        ]
-                        delegate: Item {
-                            required property int index
-                            required property var modelData
-                            width: root.tabButtonSize
-                            height: root.tabButtonSize
-
-                            // Hover ripple
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: Appearance.rounding.small
-                                color: Appearance.colors.colLayer1
-                                opacity: btnMouse.containsMouse && root.currentTab !== index ? 0.7 : 0
-                                Behavior on opacity { NumberAnimation { duration: 150 } }
-                            }
-
-                            MaterialSymbol {
-                                anchors.centerIn: parent
-                                text: modelData.icon
-                                iconSize: 22 * Appearance.effectiveScale
-                                color: root.currentTab === index
-                                    ? Appearance.colors.colOnPrimaryContainer
-                                    : Appearance.colors.colSubtext
-                                Behavior on color { ColorAnimation { duration: 200 } }
-                            }
-
-                            StyledToolTip { text: modelData.tooltip }
-
-                            MouseArea {
-                                id: btnMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    GlobalStates.closeSubPopups()
-                                    root.currentTab = index
-                                }
-                            }
-                        }
+                DashGroupRail {
+                    anchors.fill: parent
+                    groups: root.dashTabs
+                    current: root.currentTab
+                    onPicked: (index) => {
+                        GlobalStates.closeSubPopups()
+                        root.currentTab = index
                     }
                 }
 
@@ -421,12 +295,13 @@ Item {
             // ── Content Area ──
             Item {
                 id: contentArea
-                // panelWidth minus (leftPadding+rightPadding=32) minus tabStripWidth minus spacing(16)
-                width: root.panelWidth - 48 * Appearance.effectiveScale - root.tabStripWidth
-                height: root.panelHeight - 32 * Appearance.effectiveScale
+                // panelWidth minus (leftPadding+rightPadding=24) minus tabStripWidth minus spacing(12)
+                width: root.panelWidth - 36 * Appearance.effectiveScale - root.tabStripWidth
+                height: root.panelHeight - 24 * Appearance.effectiveScale
 
                 // Tab 0: Calendar + Pomodoro
                 Loader {
+                    id: tabCalendarLoader
                     anchors.fill: parent
                     active: root.currentTab === 0
                     visible: root.currentTab === 0
@@ -443,23 +318,56 @@ Item {
                     }
                     
                     sourceComponent: DashCalendar { width: contentArea.width; height: contentArea.height }
+
+                    Connections {
+                        target: tabCalendarLoader.item
+                        function onJumpToSchedule() {
+                            root.currentTab = 1
+                        }
+                    }
                 }
 
                 // Tab 1: Schedule
                 Loader {
+                    id: scheduleLoader
                     anchors.fill: parent
-                    active: root.currentTab === 1
+                    active: true
                     visible: root.currentTab === 1
                     opacity: visible ? 1 : 0
                     transform: Translate { y: root.currentTab === 1 ? 0 : (root.currentTab > 1 ? -12 * Appearance.effectiveScale : 12 * Appearance.effectiveScale)
                         Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutQuart } }
                     }
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
-                    sourceComponent: DashSchedule { width: contentArea.width; height: contentArea.height }
+                    sourceComponent: DashSchedule {
+                        id: scheduleComponent
+                        width: contentArea.width
+                        height: contentArea.height
+                        notepadItems: notepadLoader.item ? notepadLoader.item.items : []
+                        todoItems: todoLoader.item ? todoLoader.item.items : []
+                    }
+                }
+
+                // Connections to keep notepadItems/todoItems reactive across loader boundaries
+                Connections {
+                    target: notepadLoader.item
+                    ignoreUnknownSignals: true
+                    function onItemsChanged() {
+                        if (scheduleLoader.item)
+                            scheduleLoader.item.notepadItems = notepadLoader.item.items
+                    }
+                }
+                Connections {
+                    target: todoLoader.item
+                    ignoreUnknownSignals: true
+                    function onItemsChanged() {
+                        if (scheduleLoader.item)
+                            scheduleLoader.item.todoItems = todoLoader.item.items
+                    }
                 }
 
                 // Tab 2: Notepad
                 Loader {
+                    id: notepadLoader
                     anchors.fill: parent
                     active: true
                     visible: root.currentTab === 2
@@ -471,8 +379,9 @@ Item {
                     sourceComponent: DashNotepad { width: contentArea.width; height: contentArea.height }
                 }
 
-                // Tab 3: Cronómetro & Temporizador
+                // Tab 3: Todo / Kanban
                 Loader {
+                    id: todoLoader
                     anchors.fill: parent
                     active: true
                     visible: root.currentTab === 3
@@ -481,7 +390,7 @@ Item {
                         Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutQuart } }
                     }
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
-                    sourceComponent: DashTimer { width: contentArea.width; height: contentArea.height }
+                    sourceComponent: DashTodo { width: contentArea.width; height: contentArea.height }
                 }
 
                 // Tab 4: Translator
@@ -497,22 +406,19 @@ Item {
                     sourceComponent: DashTranslation { width: contentArea.width; height: contentArea.height }
                 }
 
-                // Tab 5: GitHub
+                // Tab 5: GitHub (preserved from user fork)
                 Loader {
                     anchors.fill: parent
-                    active: GlobalStates.dashboardOpen && root.currentTab === 5
+                    active: root.currentTab === 5
                     visible: root.currentTab === 5
                     opacity: visible ? 1 : 0
-                    transform: Translate { y: root.currentTab === 5 ? 0 : (root.currentTab > 5 ? -12 * Appearance.effectiveScale : 12 * Appearance.effectiveScale)
+                    transform: Translate { y: root.currentTab === 5 ? 0 : 12 * Appearance.effectiveScale
                         Behavior on y { NumberAnimation { duration: 250; easing.type: Easing.OutQuart } }
                     }
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
                     sourceComponent: DashGitHub { width: contentArea.width; height: contentArea.height }
-
-                    onLoaded: {
-                        GitHubService.fetch(false);
-                    }
                 }
+
             } // End contentArea
                 } // End mainLayout
             } // End panelBg

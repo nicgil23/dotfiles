@@ -35,9 +35,14 @@ Variants {
       ? Math.round((modelData.width - Math.min(centeredWidth, modelData.width - 40 * Appearance.effectiveScale)) / 2)
       : 0
 
-    margins.right: panelWindow.sidePadding
+    // Floating QS inset (matching v1.6): 4px top + side gap
+    readonly property real floatGap: 4 * Appearance.effectiveScale
+    readonly property real topGap: panelWindow.floatGap
+
+    margins.top: panelWindow.topGap
+    margins.right: panelWindow.sidePadding + (panelWindow.isCentered ? 0 : panelWindow.floatGap)
     implicitWidth: Appearance.sizes.quickSettingsWidth
-    implicitHeight: Math.min(qsContent.implicitHeight, Math.round(modelData.height * 0.85))
+    implicitHeight: modelData.height - panelWindow.topGap
 
     Timer { id: closeTimer; interval: 300 }
 
@@ -69,17 +74,16 @@ Variants {
 
     Item {
       id: qsContent
+      property real _lastHeight: 500 * Appearance.effectiveScale
       width: panelWindow.width
-      height: panelWindow.height
+      height: qsLoader.item ? qsLoader.item.implicitHeight : _lastHeight
 
       transform: Translate {
         id: qsSlide
-        x: panelWindow.isOpen ? 0 : (panelWindow.isCentered ? 0 : qsContent.width + 40 * Appearance.effectiveScale)
-        y: panelWindow.isOpen ? 0 : (panelWindow.isCentered ? -qsContent.height - 40 * Appearance.effectiveScale : 0)
-        Behavior on x {
-          NumberAnimation { duration: 280; easing.bezierCurve: Appearance.animationCurves.standard }
-        }
+        x: 0
+        y: panelWindow.isOpen ? 0 : -qsContent.height - 40 * Appearance.effectiveScale
         Behavior on y {
+          enabled: panelWindow.visible
           NumberAnimation { duration: 280; easing.bezierCurve: Appearance.animationCurves.standard }
         }
       }
@@ -87,11 +91,21 @@ Variants {
       opacity: panelWindow.isOpen ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: 280 } }
 
+      Connections {
+        target: qsLoader.item
+        function onImplicitHeightChanged() {
+          if (qsLoader.item && qsLoader.item.implicitHeight > 0) {
+            qsContent._lastHeight = qsLoader.item.implicitHeight;
+          }
+        }
+      }
+
       Loader {
         id: qsLoader
         anchors.fill: parent
         active: !(Config.ready && Config.options.system && Config.options.system.unloadInactivePanels) || panelWindow.visible
         asynchronous: false
+        onLoaded: if (item && item.implicitHeight > 0) qsContent._lastHeight = item.implicitHeight
         sourceComponent: QuickSettingsContent {
           onClosed: {
             GlobalStates.quickSettingsOpen = false;
