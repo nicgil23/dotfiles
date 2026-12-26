@@ -37,8 +37,11 @@ Singleton {
     property string _activeArtPath: ""
     property bool _artDownloaded: false
     property double _cacheBuster: 0
-    property string displayedArtFilePath: _artDownloaded ? ((_activeArtPath.startsWith("/") ? `file://${_activeArtPath}` : _activeArtPath) + "?t=" + _cacheBuster) : ""
-    property string artPathForQuantizer: _artDownloaded ? (_activeArtPath.startsWith("/") ? `file://${_activeArtPath}` : _activeArtPath) : ""
+    property var _downloadedArtSet: ({})
+    property var _artColorCache: ({})
+    property string _lastLocalArtKey: ""
+    property string displayedArtFilePath: _artDownloaded ? ((_activeArtPath.startsWith("/") ? `file://${_activeArtPath}` : _activeArtPath) + (_cacheBuster > 0 ? ("?t=" + _cacheBuster) : "")) : ""
+    property string artPathForQuantizer: _artDownloaded && !_artColorCache[_activeArtPath] ? (_activeArtPath.startsWith("/") ? `file://${_activeArtPath}` : _activeArtPath) : ""
 
     property string _pendingUrl: ""
     property string _pendingDest: ""
@@ -47,7 +50,10 @@ Singleton {
         // Initial fallback
         if (!_artDownloaded || _activeArtPath === "") return Appearance.colors.colPrimaryContainer
 
-        let raw = (colorQuantizer.colors && colorQuantizer.colors.length > 0) ? colorQuantizer.colors[0] : Appearance.colors.colPrimary
+        let raw = _artColorCache[_activeArtPath];
+        if (raw === undefined) {
+            raw = (colorQuantizer.colors && colorQuantizer.colors.length > 0) ? colorQuantizer.colors[0] : Appearance.colors.colPrimary
+        }
         return (raw !== undefined) ? Functions.ColorUtils.mix(raw, Appearance.colors.colPrimaryContainer, 0.8) : Appearance.m3colors.m3secondaryContainer
     }
 
@@ -96,12 +102,24 @@ Singleton {
 
         const url = activePlayer.trackArtUrl
         if (url.startsWith("file://")) {
-            _activeArtPath = Functions.FileUtils.trimFileProtocol(url)
+            const localPath = Functions.FileUtils.trimFileProtocol(url)
+            const localKey = localPath + "|" + root.trackTitle + "|" + root.trackArtist
+            if (localKey === root._lastLocalArtKey && _artDownloaded) return;
+            _lastLocalArtKey = localKey
+            _activeArtPath = localPath
             _cacheBuster = Date.now()
             _artDownloaded = true
         } else {
             let dest = `${_artDownloadLocation}/${Qt.md5(url)}`
             if (_activeArtPath === dest && _artDownloaded) return;
+
+            // Fast path: already verified cached on disk this session (no sh spawn, no cache bust)
+            if (_downloadedArtSet[dest]) {
+                _activeArtPath = dest
+                _cacheBuster = 0
+                _artDownloaded = true
+                return;
+            }
 
             _artDownloaded = false
             _activeArtPath = dest
@@ -124,15 +142,20 @@ Singleton {
             return;
         }
 
-        coverArtDownloader.exec(["sh", "-c", '[ -f "$2" ] || curl -sSL "$1" -o "$2" > /dev/null 2>&1', "sh", _pendingUrl, _pendingDest]);
+        coverArtDownloader._currentDest = _pendingDest;
+        coverArtDownloader.exec(["sh", "-c", '[ -s "$2" ] || curl -sSL "$1" -o "$2" > /dev/null 2>&1', "sh", _pendingUrl, _pendingDest]);
         _pendingUrl = "" 
     }
 
     Process {
         id: coverArtDownloader
+        property string _currentDest: ""
         onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0 && _currentDest !== "") {
+                root._downloadedArtSet[_currentDest] = true;
+            }
             if (root._activeArtPath !== "") {
-                root._cacheBuster = Date.now();
+                root._cacheBuster = 0;
                 root._artDownloaded = true;
             }
             if (root._pendingUrl !== "") {
@@ -146,10 +169,20 @@ Singleton {
         source: root.artPathForQuantizer
         depth: 0
         rescaleSize: 1
+        onColorsChanged: {
+            if (root._activeArtPath !== "" && colors && colors.length > 0 && !root._artColorCache[root._activeArtPath]) {
+                root._artColorCache[root._activeArtPath] = colors[0];
+            }
+        }
     }
 
     Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", _artDownloadLocation])
+        // Ensure cache dir exists and prune oldest files beyond 100 entries
+        Quickshell.execDetached([
+            "sh", "-c",
+            'mkdir -p "$1" && find "$1" -maxdepth 1 -type f -printf "%T@ %p\\n" | sort -rn | tail -n +101 | cut -d" " -f2- | xargs -r rm -f',
+            "sh", _artDownloadLocation
+        ])
         updateArtFile()
     }
     // ------------------------------------

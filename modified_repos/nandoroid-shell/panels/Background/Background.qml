@@ -124,6 +124,18 @@ Variants {
             repeat: false
             onTriggered: {
                 liveFadeOverlay.opacity = 0.0;
+                liveFadeClearTimer.restart();
+            }
+        }
+
+        Timer {
+            id: liveFadeClearTimer
+            interval: 650
+            repeat: false
+            onTriggered: {
+                if (liveFadeOverlay.opacity === 0.0) {
+                    liveFadeOverlay.source = "";
+                }
             }
         }
 
@@ -133,8 +145,9 @@ Variants {
             anchors.fill: parent
             z: 2
             fillMode: Image.PreserveAspectCrop
+            sourceSize: Qt.size(Math.max(1, bgRoot.width), Math.max(1, bgRoot.height))
             cache: false
-            asynchronous: false
+            asynchronous: true
             opacity: 0.0
 
             Behavior on opacity {
@@ -160,11 +173,12 @@ Variants {
                 id: previousWallpaper
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(Math.max(1, bgRoot.width), Math.max(1, bgRoot.height))
                 visible: bgRoot.transitionProgress < 1.0
                 cache: true
                 smooth: true
                 asynchronous: false
-                layer.enabled: true
+                layer.enabled: bgRoot.transitionProgress < 1.0
             }
 
             // Target New Wallpaper Image (Shown when transition ends)
@@ -173,10 +187,11 @@ Variants {
                 anchors.fill: parent
                 source: bgRoot.currentPath
                 fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(Math.max(1, bgRoot.width), Math.max(1, bgRoot.height))
                 cache: true
                 smooth: true
                 asynchronous: true
-                layer.enabled: true
+                layer.enabled: bgRoot.transitionProgress < 1.0
                 visible: bgRoot.transitionProgress >= 1.0
             }
             
@@ -208,8 +223,10 @@ Variants {
                 Image {
                     width: staticWallpaperContainer.width
                     height: staticWallpaperContainer.height
-                    source: bgRoot.currentPath
+                    source: (bgRoot.currentShader === "sweep" && bgRoot.transitionProgress < 1.0) ? bgRoot.currentPath : ""
                     fillMode: Image.PreserveAspectCrop
+                    sourceSize: Qt.size(Math.max(1, bgRoot.width), Math.max(1, bgRoot.height))
+                    asynchronous: true
                     cache: true
                     smooth: true
                 }
@@ -225,8 +242,10 @@ Variants {
                     anchors.centerIn: parent
                     width: staticWallpaperContainer.width * bgRoot.transitionProgress
                     height: staticWallpaperContainer.height * bgRoot.transitionProgress
-                    source: bgRoot.currentPath
+                    source: (bgRoot.currentShader === "expand" && bgRoot.transitionProgress < 1.0) ? bgRoot.currentPath : ""
                     fillMode: Image.PreserveAspectCrop
+                    sourceSize: Qt.size(Math.max(1, bgRoot.width), Math.max(1, bgRoot.height))
+                    asynchronous: true
                     cache: true
                     smooth: true
                     opacity: bgRoot.transitionProgress

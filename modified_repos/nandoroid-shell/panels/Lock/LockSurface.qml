@@ -126,7 +126,10 @@ MouseArea {
         id: wallpaper
         anchors.fill: parent
         z: -2
-        visible: false
+        visible: blurredWallpaper.radius <= 0
+        asynchronous: true
+        cache: true
+        sourceSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
         source: {
             if (!Config.ready) return ""
             if (Config.options.lock.useSeparateWallpaper && Config.options.lock.wallpaperPath !== "") {
@@ -142,7 +145,9 @@ MouseArea {
         anchors.fill: parent
         source: wallpaper
         z: -2
+        cached: true
         radius: (root.context.currentText.length > 0) ? 64 : 0
+        visible: radius > 0
 
         Behavior on radius {
             NumberAnimation {
@@ -186,9 +191,17 @@ MouseArea {
         id: fgCharacter
         anchors.fill: parent
         fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: true
+        sourceSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
         source: root.context.wallFg
         visible: !root.context.fgGenerating && source !== ""
         z: 0
+        onStatusChanged: {
+            if (status === Image.Error && source.toString() !== "") {
+                root.context.invalidateForegroundCache(root.context.lockscreenWallpaper);
+            }
+        }
     }
 
     // ── Cava Service Ref Counting ──

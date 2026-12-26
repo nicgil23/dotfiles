@@ -185,7 +185,7 @@ Variants {
             Loader {
                 id: fullLoader
                 anchors.fill: parent
-                active: popupWindow.isFull
+                active: popupWindow.isFull && popupWindow.visible
                 visible: popupWindow.isFull
                 sourceComponent: MediaCard {
                     // Force a slightly different styling if needed

@@ -78,7 +78,8 @@ Item {
             anchors.fill: parent
             source: MprisController.displayedArtFilePath
             fillMode: Image.PreserveAspectCrop
-            cache: false
+            sourceSize: Qt.size(64, 64)
+            cache: true
             antialiasing: true
             asynchronous: true
             z: 1
@@ -89,6 +90,7 @@ Item {
             anchors.fill: blurredArt
             source: blurredArt
             radius: 32
+            cached: true
             z: 1
             visible: blurredArt.visible
         }
@@ -129,7 +131,7 @@ Item {
                     anchors.fill: parent
                     source: MprisController.displayedArtFilePath
                     fillMode: Image.PreserveAspectCrop
-                    cache: false
+                    cache: true
                     antialiasing: true
                     sourceSize.width:  artRect.width
                     sourceSize.height: artRect.height

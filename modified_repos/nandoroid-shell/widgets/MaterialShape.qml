@@ -181,9 +181,10 @@ Item {
                 anchors.fill: parent
                 source: root.image
                 fillMode: Image.PreserveAspectCrop
+                sourceSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
                 asynchronous: true
                 antialiasing: true
-                cache: false
+                cache: true
                 visible: false // Hidden, used as source for OpacityMask
             }
 

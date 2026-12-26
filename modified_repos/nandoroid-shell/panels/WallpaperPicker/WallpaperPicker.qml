@@ -27,7 +27,7 @@ Variants {
     Loader {
         id: panelLoader
         required property var modelData
-        active: GlobalStates.carouselWallpaperPickerOpen
+        active: GlobalStates.carouselWallpaperPickerOpen && (GlobalStates.activeScreen ? GlobalStates.activeScreen === modelData : modelData === Quickshell.screens[0])
 
         sourceComponent: PanelWindow {
             id: window
@@ -169,7 +169,6 @@ Variants {
                     onTriggered: pickerContent.isApplying = false
                 }
 
-                readonly property string thumbDir: Directories.genericCache + "/nandoroid/wallpaper_picker/thumbs"
                 readonly property string searchDir: Directories.genericCache + "/nandoroid/wallpaper_picker/search_thumbs"
                 readonly property string srcDir: Functions.FileUtils.trimFileProtocol(Wallpapers.directory)
 
@@ -297,17 +296,10 @@ Variants {
 
                 function isDownloaded(name) {
                     if (!name) return false;
-                    for (let i = 0; i < srcModel.count; i++) {
-                        if (srcModel.get(i, "fileName") === name) return true;
+                    for (let i = 0; i < localFolderModel.count; i++) {
+                        if (localFolderModel.get(i, "fileName") === name) return true;
                     }
                     return false;
-                }
-
-                FolderListModel {
-                    id: srcModel
-                    folder: "file://" + pickerContent.srcDir
-                    nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.gif", "*.mp4", "*.mkv", "*.mov", "*.webm"]
-                    showDirs: false
                 }
 
                 ListModel { id: localProxyModel }
@@ -350,7 +342,7 @@ Variants {
 
                 onVisibleChanged: {
                     if (visible) {
-                        Wallpapers.refreshRecursiveWallpapers();
+                        Wallpapers.refreshRecursiveWallpapers(false);
                         if (WallpaperEngineService.results.count === 0 && !WallpaperEngineService.loading) {
                             WallpaperEngineService.fetch();
                         }
@@ -359,8 +351,15 @@ Variants {
                     }
                 }
 
+                Timer {
+                    id: searchDebounceTimer
+                    interval: 60
+                    repeat: false
+                    onTriggered: pickerContent.syncLocalModel()
+                }
+
                 onCurrentFilterChanged: syncLocalModel()
-                onSearchQueryChanged: syncLocalModel()
+                onSearchQueryChanged: searchDebounceTimer.restart()
 
                 function selectCurrentWallpaper() {
                     let livePath = Config.ready ? Config.options.appearance.background.liveWallpaperPath : "";
@@ -602,15 +601,14 @@ Variants {
                                 border.width: delegateRoot.isCurrent ? (3 * Appearance.effectiveScale) : 1
                                 clip: true
 
-                                Image {
+                                CachingImage {
                                     anchors.centerIn: parent
                                     anchors.horizontalCenterOffset: pickerContent.skewFactor * (parent.height / 2)
                                     width: parent.width + Math.abs(pickerContent.skewFactor) * parent.height
                                     height: parent.height
                                     fillMode: Image.PreserveAspectCrop
-                                    source: fileUrl !== undefined ? fileUrl : ""
-                                    asynchronous: true
-                                    cache: true
+                                    imagePath: fileUrl !== undefined ? String(fileUrl) : ""
+                                    maxCacheSize: 768
 
                                     transform: Matrix4x4 {
                                         property real s: -pickerContent.skewFactor

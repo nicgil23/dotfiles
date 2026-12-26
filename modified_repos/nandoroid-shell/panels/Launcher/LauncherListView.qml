@@ -73,6 +73,8 @@ RippleButton {
 
                 ThumbnailImage {
                     anchors.fill: parent
+                    maxCacheSize: 64
+                    radius: Math.round(6 * Appearance.effectiveScale)
                     sourcePath: (result && result.isImage) ? result.imagePath : ""
                     visible: !!(result && result.isImage)
                     fillMode: Image.PreserveAspectCrop

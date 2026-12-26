@@ -1,15 +1,12 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import "../core"
-import "../core/functions"
+import "../services"
 
 /**
- * High-performance image component with persistent disk caching.
- * Adapted from 'dms' approach with improvements:
- * - Uses .webp for smaller cache size.
- * - djb2 hashing for fast identification.
- * - Transparent fallback to original file.
+ * High-performance image component with persistent disk caching via ThumbnailService.
+ * - Discrete WebP cache buckets in ~/.cache/nandoroid/thumbnails.
+ * - Supports both local images and videos (via ffmpeg frame extraction).
+ * - Zero per-miss mkdir spawns and zero grabToImage cropping distortion.
  */
 Item {
     id: root
@@ -19,33 +16,32 @@ Item {
     property int fillMode: Image.PreserveAspectCrop
     property int status: staticImg.status
 
-    readonly property string cacheDir: Directories.home.replace("file://", "") + "/.cache/nandoroid/thumbnails"
-    
-    // Fast hash function (djb2)
-    function generateHash(str) {
-        if (!str) return "";
-        let hash = 5381;
-        for (let i = 0; i < str.length; i++) {
-            hash = ((hash << 5) + hash) + str.charCodeAt(i);
-            hash = hash & 0x7FFFFFFF;
-        }
-        return hash.toString(16).padStart(8, '0');
-    }
+    readonly property bool isRemote: ThumbnailService.isRemoteUrl(imagePath)
+    readonly property int bucket: ThumbnailService.bucketFor(maxCacheSize)
+    readonly property string normalizedPath: ThumbnailService.normalizePath(imagePath)
+    readonly property bool isVideo: ThumbnailService.isVideoPath(normalizedPath)
+    readonly property string cacheFilePath: (!isRemote && normalizedPath !== "") ? ThumbnailService.thumbPath(normalizedPath, bucket) : ""
 
-    readonly property string normalizedPath: {
-        if (!imagePath) return "";
-        let p = imagePath;
-        if (p.startsWith("file://")) p = p.substring(7);
-        return p;
-    }
-
-    readonly property string imageHash: normalizedPath ? generateHash(normalizedPath) : ""
-    // We use .webp for better compression
-    readonly property string cacheFilePath: imageHash ? cacheDir + "/" + imageHash + "@" + maxCacheSize + ".webp" : ""
-    
     readonly property string encodedSourcePath: {
         if (!normalizedPath) return "";
+        if (isRemote) return imagePath;
         return "file://" + normalizedPath.split('/').map(s => encodeURIComponent(s)).join('/');
+    }
+
+    property int _retryNonce: 0
+    property bool _requested: false
+
+    function _loadSource() {
+        _requested = false;
+        if (!imagePath || normalizedPath === "") {
+            staticImg.source = "";
+            return;
+        }
+        if (isRemote) {
+            staticImg.source = imagePath;
+            return;
+        }
+        staticImg.source = "file://" + cacheFilePath;
     }
 
     Image {
@@ -54,39 +50,41 @@ Item {
         asynchronous: true
         cache: true
         fillMode: root.fillMode
-        sourceSize.width: root.maxCacheSize
-        sourceSize.height: root.maxCacheSize
+        sourceSize.width: root.bucket
+        sourceSize.height: root.bucket
         smooth: true
 
         onStatusChanged: {
-            // If cache fails to load, fallback to original
-            if (source.toString().includes(root.cacheDir) && status === Image.Error) {
-                source = root.encodedSourcePath;
-                return;
-            }
+            if (root.isRemote || !root.cacheFilePath) return;
 
-            // If original loaded successfully and we don't have a cache yet, create it
-            if (source == root.encodedSourcePath && status === Image.Ready && root.cacheFilePath !== "") {
-                // Ensure directory exists
-                Quickshell.execDetached(["mkdir", "-p", root.cacheDir]);
-                
-                // Only grab if we are visible and valid
-                if (width > 0 && height > 0) {
-                    grabToImage(res => {
-                        res.saveToFile(root.cacheFilePath);
-                    });
+            if (status === Image.Error && source.toString().indexOf(ThumbnailService.cacheDir) !== -1) {
+                if (!root._requested) {
+                    root._requested = true;
+                    ThumbnailService.request(root.normalizedPath, root.cacheFilePath, root.bucket);
+                } else if (!root.isVideo) {
+                    // Cache file could not be loaded even after generation attempt — fallback to original
+                    source = root.encodedSourcePath;
                 }
             }
         }
     }
 
-    onImagePathChanged: {
-        if (!imagePath) {
-            staticImg.source = "";
-            return;
+    Connections {
+        target: ThumbnailService
+        function onReady(dstPath) {
+            if (dstPath === root.cacheFilePath && root.cacheFilePath !== "") {
+                root._retryNonce++;
+                staticImg.source = "file://" + root.cacheFilePath + "?r=" + root._retryNonce;
+            }
         }
-        
-        // Initial attempt: Load from cache
-        staticImg.source = "file://" + root.cacheFilePath;
+        function onFailed(dstPath) {
+            if (dstPath === root.cacheFilePath && !root.isVideo && root.encodedSourcePath !== "") {
+                staticImg.source = root.encodedSourcePath;
+            }
+        }
     }
+
+    onImagePathChanged: _loadSource()
+    onCacheFilePathChanged: _loadSource()
+    Component.onCompleted: _loadSource()
 }

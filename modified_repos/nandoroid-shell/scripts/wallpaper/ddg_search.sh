@@ -3,90 +3,119 @@
 QUERY="$1"
 SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/nandoroid/wallpaper_picker"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nandoroid/wallpaper_picker"
 SEARCH_DIR="$CACHE_DIR/search_thumbs"
 MAP_FILE="$CACHE_DIR/search_map.txt"
-RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/quickshell/nandoroid/wallpaper_picker"
-CONTROL_FILE="$RUN_DIR/ddg_search_control"
-LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/nandoroid/logs"
+DEAD_FILE="$CACHE_DIR/dead_urls.txt"
+CONTROL_FILE="$CACHE_DIR/ddg_search_control"
+LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nandoroid/logs"
 LOG_FILE="$LOG_DIR/ddg_downloader.log"
+MAX_JOBS=4
 
-mkdir -p "$LOG_DIR" "$RUN_DIR" "$CACHE_DIR" "$SEARCH_DIR"
+mkdir -p "$LOG_DIR" "$CACHE_DIR" "$SEARCH_DIR"
+touch "$MAP_FILE" "$DEAD_FILE"
+
+# Prune dead URL cache older than 24 hours
+if [ -f "$DEAD_FILE" ] && [ -n "$(find "$DEAD_FILE" -mmin +1440 2>/dev/null)" ]; then
+    : > "$DEAD_FILE"
+fi
+
 echo "=== Starting search for: $QUERY ===" > "$LOG_FILE"
 
-python3 -u "$SCRIPT_DIR/get_ddg_links.py" "$QUERY" | while IFS='|' read -r thumb_url full_url; do
-    state=$(cat "$CONTROL_FILE" 2>/dev/null | tr -d '[:space:]')
-    
-    if [[ "$state" == "stop" ]]; then 
-        echo "Stop signal received. Exiting." >> "$LOG_FILE"
-        exit 0 
+process_item() {
+    local thumb_url="$1"
+    local full_url="$2"
+
+    local state
+    state=$(tr -d '[:space:]' < "$CONTROL_FILE" 2>/dev/null || echo "run")
+    if [[ "$state" == "stop" ]]; then
+        exit 0
     fi
-    
     while [[ "$state" == "pause" ]]; do
         sleep 1
-        state=$(cat "$CONTROL_FILE" 2>/dev/null | tr -d '[:space:]')
+        state=$(tr -d '[:space:]' < "$CONTROL_FILE" 2>/dev/null || echo "run")
     done
 
-    if [ -z "$thumb_url" ] || [ -z "$full_url" ]; then continue; fi
+    if [ -z "$thumb_url" ] || [ -z "$full_url" ]; then return 0; fi
 
+    local url_hash
+    url_hash=$(printf '%s' "$full_url" | sha256sum | awk '{print substr($1, 1, 16)}')
+
+    # Skip known-dead URLs
+    if grep -qxF "$url_hash" "$DEAD_FILE" 2>/dev/null; then
+        return 0
+    fi
+
+    local ext="${full_url##*.}"
+    ext="${ext%%\?*}"
+    ext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
+    if [[ ! "$ext" =~ ^(jpg|jpeg|png|webp|gif)$ ]]; then ext="jpg"; fi
+    if [[ "$ext" == "webp" ]]; then ext="jpg"; fi
+
+    local filename="ddg_${url_hash}.${ext}"
+    local filepath="$SEARCH_DIR/$filename"
+    local tmppath="${filepath}.tmp.$$"
+
+    # Cache hit: thumbnail already downloaded and non-empty
+    if [ -s "$filepath" ]; then
+        if ! grep -qF "${filename}|" "$MAP_FILE" 2>/dev/null; then
+            echo "${filename}|${full_url}" >> "$MAP_FILE"
+        fi
+        return 0
+    fi
+
+    local target_headers target_type
     target_headers=$(curl -s -I -L -m 3 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "$full_url")
-    target_type=$(echo "$target_headers" | grep -i "content-type:" | tail -n 1 | tr -d '\r')
+    target_type=$(printf '%s' "$target_headers" | grep -i "content-type:" | tail -n 1 | tr -d '\r')
 
     if [[ ! "$target_type" =~ "image/" ]]; then
-        echo "Skip: Full URL is dead or HTML ($target_type) -> $full_url" >> "$LOG_FILE"
-        continue
+        echo "$url_hash" >> "$DEAD_FILE"
+        echo "Skip: Full URL dead/HTML ($target_type) -> $full_url" >> "$LOG_FILE"
+        return 0
     fi
 
-    uuid=$(date +%s%N)
-    ext="${full_url##*.}"
-    ext="${ext%%\?*}"
-    ext=$(echo "$ext" | tr '[:upper:]' '[:lower:]')
-    if [[ ! "$ext" =~ ^(jpg|jpeg|png|webp|gif)$ ]]; then ext="jpg"; fi
-
-    is_webp=0
-    if [[ "$ext" == "webp" ]]; then
-        is_webp=1
-        ext="jpg"
-    fi
-
-    filename="ddg_${uuid}.${ext}"
-    filepath="$SEARCH_DIR/$filename"
-    tmppath="${filepath}.tmp"
-
-    echo "Downloading Thumb: $thumb_url -> $filename" >> "$LOG_FILE"
     curl -s -L -m 5 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" "$thumb_url" -o "$tmppath"
 
-    state=$(cat "$CONTROL_FILE" 2>/dev/null | tr -d '[:space:]')
-    if [[ "$state" == "stop" ]]; then 
-        echo "Stop signal received during download. Discarding." >> "$LOG_FILE"
+    state=$(tr -d '[:space:]' < "$CONTROL_FILE" 2>/dev/null || echo "run")
+    if [[ "$state" == "stop" ]]; then
         rm -f "$tmppath"
-        exit 0 
+        exit 0
     fi
 
     if [ -s "$tmppath" ]; then
+        local actual_mime
         actual_mime=$(file -b --mime-type "$tmppath")
-        
         if [[ ! "$actual_mime" =~ ^image/ ]]; then
-            echo "ERROR: Thumb is not an image ($actual_mime). Discarding." >> "$LOG_FILE"
+            echo "$url_hash" >> "$DEAD_FILE"
+            rm -f "$tmppath"
+            return 0
+        fi
+        if [[ "$actual_mime" == "image/webp" ]] && command -v magick &>/dev/null; then
+            magick "$tmppath" "$filepath" 2>/dev/null || mv -f "$tmppath" "$filepath"
             rm -f "$tmppath"
         else
-            if [[ "$actual_mime" == "image/webp" ]] || [ $is_webp -eq 1 ]; then
-                if command -v magick &>/dev/null; then
-                    magick "$tmppath" "$filepath" 2>/dev/null || mv "$tmppath" "$filepath"
-                else
-                    mv "$tmppath" "$filepath"
-                fi
-                rm -f "$tmppath"
-            else
-                mv "$tmppath" "$filepath"
-            fi
-            echo "$filename|$full_url" >> "$MAP_FILE"
-            echo "Success: $filename saved." >> "$LOG_FILE"
+            mv -f "$tmppath" "$filepath"
         fi
+        echo "${filename}|${full_url}" >> "$MAP_FILE"
+        echo "Success: $filename saved." >> "$LOG_FILE"
     else
-        echo "ERROR: Failed or empty download for $thumb_url" >> "$LOG_FILE"
+        echo "$url_hash" >> "$DEAD_FILE"
         rm -f "$tmppath"
     fi
+}
+
+python3 -u "$SCRIPT_DIR/get_ddg_links.py" "$QUERY" | while IFS='|' read -r thumb_url full_url; do
+    state=$(tr -d '[:space:]' < "$CONTROL_FILE" 2>/dev/null || echo "run")
+    if [[ "$state" == "stop" ]]; then
+        echo "Stop signal received. Exiting." >> "$LOG_FILE"
+        break
+    fi
+
+    process_item "$thumb_url" "$full_url" &
+    while (( $(jobs -r -p | wc -l) >= MAX_JOBS )); do
+        wait -n 2>/dev/null || break
+    done
 done
 
+wait
 echo "=== Pipeline finished ===" >> "$LOG_FILE"

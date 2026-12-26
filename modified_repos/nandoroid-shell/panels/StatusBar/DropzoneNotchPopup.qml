@@ -356,11 +356,14 @@ ColumnLayout {
                             Image {
                                 id: dragPreviewImg
                                 anchors.fill: parent
-                                source: root.getFileIcon(modelData)
+                                source: root.visible ? root.getFileIcon(modelData) : ""
                                 fillMode: modelData.isImage ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                                sourceSize: Qt.size(64, 64)
+                                asynchronous: true
+                                cache: true
                                 mipmap: true
                                 onStatusChanged: {
-                                    if (status === Image.Ready) {
+                                    if (status === Image.Ready && root.visible) {
                                         dragPreviewContainer.grabToImage(function(result) {
                                             dragTarget.Drag.imageSource = result.url
                                         })
@@ -395,9 +398,6 @@ ColumnLayout {
                             drag.onActiveChanged: {
                                 if (drag.active) {
                                     wasItemDragging = true
-                                    dragPreviewContainer.grabToImage(function(result) {
-                                        dragTarget.Drag.imageSource = result.url
-                                    })
                                 } else if (wasItemDragging) {
                                     wasItemDragging = false
                                     dragTarget.x = 0
@@ -435,8 +435,11 @@ ColumnLayout {
                                 Image {
                                     id: imgThumb
                                     anchors.fill: parent
-                                    source: modelData.isImage ? "file://" + modelData.path : ""
+                                    source: (root.visible && modelData.isImage) ? "file://" + modelData.path : ""
                                     fillMode: Image.PreserveAspectCrop
+                                    sourceSize: Qt.size(64, 64)
+                                    asynchronous: true
+                                    cache: true
                                     visible: modelData.isImage && status === Image.Ready
                                     mipmap: true
                                 }
@@ -445,8 +448,11 @@ ColumnLayout {
                                     id: themeIcon
                                     anchors.fill: parent
                                     anchors.margins: 2 * Appearance.effectiveScale
-                                    source: modelData.isImage ? "" : root.getFileIcon(modelData)
+                                    source: (root.visible && !modelData.isImage) ? root.getFileIcon(modelData) : ""
                                     fillMode: Image.PreserveAspectFit
+                                    sourceSize: Qt.size(64, 64)
+                                    asynchronous: true
+                                    cache: true
                                     visible: !modelData.isImage && status === Image.Ready
                                     mipmap: true
                                 }
@@ -538,8 +544,11 @@ ColumnLayout {
 
                             Image {
                                 anchors.fill: parent
-                                source: root.getFileIcon(modelData)
+                                source: root.visible ? root.getFileIcon(modelData) : ""
                                 fillMode: modelData.isImage ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                                sourceSize: Qt.size(64, 64)
+                                asynchronous: true
+                                cache: true
                                 mipmap: true
                             }
                         }
@@ -577,9 +586,6 @@ ColumnLayout {
                     drag.onActiveChanged: {
                         if (drag.active) {
                             wasGrabAllDragging = true
-                            grabAllPreviewContainer.grabToImage(function(result) {
-                                grabAllDragTarget.Drag.imageSource = result.url
-                            })
                         } else if (wasGrabAllDragging) {
                             wasGrabAllDragging = false
                             grabAllDragTarget.x = 0

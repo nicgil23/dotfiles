@@ -13,7 +13,7 @@ Variants {
     Loader {
         id: panelLoader
         required property var modelData
-        active: GlobalStates.wallpaperSelectorOpen
+        active: GlobalStates.wallpaperSelectorOpen && (GlobalStates.activeScreen ? GlobalStates.activeScreen === modelData : modelData === Quickshell.screens[0])
         sourceComponent: PanelWindow {
             id: panelWindow
             screen: modelData

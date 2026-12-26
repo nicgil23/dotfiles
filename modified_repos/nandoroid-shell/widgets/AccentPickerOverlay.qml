@@ -43,7 +43,10 @@ PanelWindow {
         id: bgImage
         anchors.fill: parent
         fillMode: Image.PreserveAspectCrop
+        sourceSize: Qt.size(Math.max(1, root.width), Math.max(1, root.height))
+        cache: true
         source: {
+            if (!root.visible) return "";
             // If picking for lockscreen, show lockscreen wallpaper (if it exists and separate wallpaper is enabled)
             if (GlobalStates.accentPickerTarget === "lock") {
                 if (Config.options.lock && Config.options.lock.useSeparateWallpaper && Config.options.lock.wallpaperPath !== "") {

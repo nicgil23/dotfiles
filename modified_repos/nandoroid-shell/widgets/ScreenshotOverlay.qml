@@ -56,7 +56,10 @@ PanelWindow {
         id: hideTimer
         interval: 3000
         repeat: false
-        onTriggered: root.imagePath = ""
+        onTriggered: {
+            root.imagePath = ""
+            root.displayPath = ""
+        }
     }
 
     // ── Content Container ──
@@ -218,7 +221,9 @@ PanelWindow {
                 anchors.centerIn: parent
                 source: root.displayPath
                 fillMode: Image.PreserveAspectFit
-                asynchronous: false
+                sourceSize: Qt.size(Math.max(1, Math.ceil(parent.maxImgW * 2)), Math.max(1, Math.ceil(parent.maxImgH * 2)))
+                asynchronous: true
+                cache: false
                 
                 layer.enabled: true
                 layer.effect: OpacityMask {

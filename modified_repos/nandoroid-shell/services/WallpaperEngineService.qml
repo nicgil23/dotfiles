@@ -115,6 +115,23 @@ Singleton {
         }
     }
 
+    property var _propsCache: ({})
+    readonly property string weThumbsDir: Directories.genericCache + "/nandoroid/we_thumbs"
+    property string _currentWeId: ""
+
+    Timer {
+        id: saveCacheTimer
+        interval: 400
+        repeat: false
+        onTriggered: {
+            const data = JSON.stringify(root.savedConfigs);
+            Quickshell.execDetached([
+                "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+                "sh", data, cacheFile
+            ]);
+        }
+    }
+
     function loadCache() { cacheLoader.running = true; }
 
     function saveCache() {
@@ -122,8 +139,7 @@ Singleton {
         let configs = Object.assign({}, root.savedConfigs);
         configs[selectedWallpaperId] = root.activeProperties;
         root.savedConfigs = configs;
-        let data = JSON.stringify(root.savedConfigs);
-        Quickshell.execDetached(["python3", "-c", "import sys, os; path=sys.argv[1]; data=sys.argv[2]; os.makedirs(os.path.dirname(path), exist_ok=True); f=open(path, 'w'); f.write(data); f.close()", cacheFile, data]);
+        saveCacheTimer.restart();
     }
 
     function checkInitialApply() {
@@ -140,12 +156,82 @@ Singleton {
 
     // --- Property Management ---
 
+    function _extractPropsFromMetadata(metadata) {
+        const props = [];
+        const generalProps = (metadata && metadata.general && metadata.general.properties) ? metadata.general.properties : null;
+        if (!generalProps) return props;
+        const sortedKeys = Object.keys(generalProps).sort((a, b) => {
+            const oa = (generalProps[a].order !== undefined && generalProps[a].order !== null) ? generalProps[a].order : 999;
+            const ob = (generalProps[b].order !== undefined && generalProps[b].order !== null) ? generalProps[b].order : 999;
+            return oa - ob;
+        });
+        const ignoredTypes = { group: true, directory: true, color: true, text: true, font: true, file: true };
+        for (let i = 0; i < sortedKeys.length; i++) {
+            const key = sortedKeys[i];
+            if (key.toLowerCase() === "schemecolor" || key.startsWith("ui_browse")) continue;
+            const val = generalProps[key];
+            const pType = String(val.type || "unknown");
+            if (ignoredTypes[pType]) continue;
+            props.push({
+                key: key,
+                text: String(val.text !== undefined ? val.text : key),
+                type: pType,
+                default_value: val.value,
+                min: (val.min !== undefined && val.min !== null) ? Number(val.min) : 0.0,
+                max: (val.max !== undefined && val.max !== null) ? Number(val.max) : 1.0,
+                step: (val.step !== undefined && val.step !== null) ? Number(val.step) : 0.1,
+                options_json: JSON.stringify(val.options || [])
+            });
+        }
+        return props;
+    }
+
+    function _populateProperties(data) {
+        for (let i = 0; i < data.length; i++) {
+            const prop = data[i];
+            if (root.activeProperties[prop.key] === undefined) {
+                root.activeProperties[prop.key] = prop.default_value;
+            }
+            const currentVal = root.activeProperties[prop.key];
+            root.currentProperties.append({
+                "propKey": prop.key, "propText": prop.text, "propType": prop.type,
+                "valBool": (String(currentVal) === "true" || String(currentVal) === "1"),
+                "valNum": parseFloat(currentVal || 0.0),
+                "valStr": String(currentVal !== undefined ? currentVal : ""),
+                "propMin": prop.min, "propMax": prop.max, "propStep": prop.step,
+                "options_json": prop.options_json
+            });
+        }
+        root.activeProperties = Object.assign({}, root.activeProperties);
+    }
+
     function fetchProperties(folderPath, wallpaperId) {
         if (!folderPath) return;
         root.selectedWallpaperId = wallpaperId || "";
         propsModel.clear();
         let saved = root.savedConfigs[root.selectedWallpaperId] || {};
         root.activeProperties = Object.assign({}, saved);
+
+        // 1. Check in-memory parsed properties cache
+        if (root.selectedWallpaperId && root._propsCache[root.selectedWallpaperId]) {
+            root._populateProperties(root._propsCache[root.selectedWallpaperId]);
+            return;
+        }
+
+        // 2. Reuse metadata already parsed by scanProcess (avoids spawning python3)
+        if (root.selectedWallpaperId && root.allResults.count > 0) {
+            for (let i = 0; i < root.allResults.count; i++) {
+                const it = root.allResults.get(i);
+                if (it && it.id === root.selectedWallpaperId && it.metadata) {
+                    const parsed = root._extractPropsFromMetadata(it.metadata);
+                    root._propsCache[root.selectedWallpaperId] = parsed;
+                    root._populateProperties(parsed);
+                    return;
+                }
+            }
+        }
+
+        // 3. Fallback (e.g. cold startup before workshop scan completes)
         let cleanPath = folderPath.toString();
         if (cleanPath.startsWith("file://")) cleanPath = cleanPath.substring(7);
         propsProcess.command = ["python3", "-c", propsProcess.script, cleanPath];
@@ -157,8 +243,7 @@ Singleton {
         let configs = Object.assign({}, root.savedConfigs);
         delete configs[selectedWallpaperId];
         root.savedConfigs = configs;
-        let data = JSON.stringify(root.savedConfigs);
-        Quickshell.execDetached(["python3", "-c", "import sys, os; path=sys.argv[1]; data=sys.argv[2]; os.makedirs(os.path.dirname(path), exist_ok=True); f=open(path, 'w'); f.write(data); f.close()", cacheFile, data]);
+        saveCacheTimer.restart();
         fetchProperties(folderPath, selectedWallpaperId);
     }
 
@@ -198,21 +283,10 @@ print(json.dumps(props))
             onStreamFinished: {
                 try {
                     const data = JSON.parse(this.text);
-                    for (let prop of data) {
-                        if (root.activeProperties[prop.key] === undefined) {
-                            root.activeProperties[prop.key] = prop.default_value;
-                        }
-                        let currentVal = root.activeProperties[prop.key];
-                        root.currentProperties.append({
-                            "propKey": prop.key, "propText": prop.text, "propType": prop.type,
-                            "valBool": (String(currentVal) === "true" || String(currentVal) === "1"),
-                            "valNum": parseFloat(currentVal || 0.0),
-                            "valStr": String(currentVal !== undefined ? currentVal : ""),
-                            "propMin": prop.min, "propMax": prop.max, "propStep": prop.step,
-                            "options_json": prop.options_json
-                        });
+                    if (root.selectedWallpaperId) {
+                        root._propsCache[root.selectedWallpaperId] = data;
                     }
-                    root.activeProperties = Object.assign({}, root.activeProperties);
+                    root._populateProperties(data);
                 } catch (e) { console.error("[WallpaperEngine] Props parse error:", e); }
             }
         }
@@ -274,8 +348,16 @@ print(json.dumps(props))
             let isSilent = root.silent;
             let sPath = root.screenshotPath;
             let props = root.activeProperties;
-            
-            Quickshell.execDetached(["rm", "-f", sPath]);
+            let weId = targetFolder.replace(/\/+$/, "").split("/").pop();
+            root._currentWeId = weId;
+            let cachedThumb = root.weThumbsDir + "/" + weId + ".png";
+
+            // Reuse cached live screenshot immediately for Matugen if available
+            Quickshell.execDetached([
+                "sh", "-c",
+                'mkdir -p "$1"; if [ -s "$2" ]; then cp -f "$2" "$3"; else rm -f "$3"; fi',
+                "sh", root.weThumbsDir, cachedThumb, sPath
+            ]);
             
             // Batch Hyprland commands to reduce IPC overhead
             const batchCmd = [
@@ -341,8 +423,9 @@ print(json.dumps(props))
         }
     }
 
-    function fetch() {
+    function fetch(force = false) {
         if (loading) return;
+        if (!force && allResults.count > 0 && errorMessage === "") return;
         loading = true; errorMessage = ""; allResults.clear();
         scanProcess.running = true;
     }
@@ -446,14 +529,22 @@ print(json.dumps(wallpapers))
 
     Process {
         id: checkFileProc
-        command: ["ls", root.screenshotPath]
+        command: ["test", "-s", root.screenshotPath]
         onExited: (code) => {
             if (code === 0) {
                 console.log("[WallpaperEngine] Screenshot detected, processing Matugen...");
                 matugenWatchTimer.stop();
+                // Persist screenshot in per-wallpaper cache for faster re-apply
+                if (root._currentWeId !== "") {
+                    const cachedThumb = root.weThumbsDir + "/" + root._currentWeId + ".png";
+                    Quickshell.execDetached([
+                        "sh", "-c", 'mkdir -p "$1" && cp -f "$2" "$3"',
+                        "sh", root.weThumbsDir, root.screenshotPath, cachedThumb
+                    ]);
+                }
                 root.screenshotVersion = root.screenshotVersion + 1;
                 Wallpapers.generateColors(root.screenshotPath);
-                
+
                 if (root.isApplying) {
                     root.isApplying = false;
                     CavaService.restart();

@@ -32,12 +32,11 @@ ColumnLayout {
                 }
             }
 
-            Image { 
+            CachingImage {
                 anchors.fill: parent
-                source: previewComp.source
+                imagePath: previewComp.source ? String(previewComp.source) : ""
                 fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: false
+                maxCacheSize: 512
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 300 } }
             }

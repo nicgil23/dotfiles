@@ -1,13 +1,12 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import Qt5Compat.GraphicalEffects
 import "../core"
-import "../core/functions"
 
 /**
  * Robust Thumbnail image component.
  * Uses CachingImage for persistent disk cache (~/.cache/nandoroid/thumbnails).
+ * Callers can override maxCacheSize (e.g. 64 for small icons) and set radius: 0
+ * when an ancestor already applies a rounded mask to avoid nested FBOs.
  */
 Item {
     id: root
@@ -15,17 +14,18 @@ Item {
     required property string sourcePath
     property int fillMode: Image.PreserveAspectCrop
     property real radius: 10 * Appearance.effectiveScale
-    
+    property int maxCacheSize: 512
+
     CachingImage {
         id: internalImage
         anchors.fill: parent
         imagePath: root.sourcePath
         fillMode: root.fillMode
-        maxCacheSize: 512 * Appearance.effectiveScale
-        
+        maxCacheSize: root.maxCacheSize
+
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
-        
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+
         layer.enabled: root.radius > 0
         layer.effect: OpacityMask {
             maskSource: Rectangle {

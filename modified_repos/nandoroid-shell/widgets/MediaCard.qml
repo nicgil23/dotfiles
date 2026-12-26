@@ -47,7 +47,7 @@ Rectangle {
 
     // --- Cava Lifecycle Management ---
     property bool _cavaActive: false
-    readonly property bool shouldVisualize: root.visible && MprisController.isPlaying && root.showVisualizer
+    readonly property bool shouldVisualize: root.wavyVisible && MprisController.isPlaying && root.showVisualizer
     onShouldVisualizeChanged: {
         if (shouldVisualize && !_cavaActive) {
             CavaService.refCount++;
@@ -80,8 +80,9 @@ Rectangle {
             source: MprisController.displayedArtFilePath
             visible: source.toString() !== ""
             fillMode: Image.PreserveAspectCrop
+            sourceSize: Qt.size(64, 64)
             asynchronous: true
-            cache: false
+            cache: true
             
             layer.enabled: true
             layer.effect: GaussianBlur {

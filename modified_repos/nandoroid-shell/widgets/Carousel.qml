@@ -121,6 +121,7 @@ Item {
         preferredHighlightBegin: 0
         preferredHighlightEnd: 0
         highlightMoveDuration: 250
+        cacheBuffer: Math.max(0, Math.round(width * 1.5))
         model: root.fitMode ? null : root.model
 
         Rectangle {
@@ -316,7 +317,7 @@ Item {
     Component {
         id: defaultImageDelegate
 
-        StyledImage {
+        CachingImage {
             id: img
             property real fixedWidth: parent?.fixedWidth ?? width
             property real fixedHeight: parent?.fixedHeight ?? height
@@ -325,12 +326,9 @@ Item {
             Behavior on opacity {
                 animation: Appearance.animation.elementMoveEnter.numberAnimation.createObject(img)
             }
-            source: "file://" + Functions.FileUtils.trimFileProtocol(modelData)
+            imagePath: modelData ? String(modelData) : ""
             fillMode: Image.PreserveAspectCrop
-            cache: true
-            asynchronous: true
-            sourceSize.width: fixedWidth * 1.5
-            sourceSize.height: fixedHeight * 1.5
+            maxCacheSize: 512
         }
     }
 }

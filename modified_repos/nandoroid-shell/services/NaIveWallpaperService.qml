@@ -7,6 +7,7 @@ import "../core/functions" as Functions
 
 /**
  * Service for interacting with na-ive wallpaper collection.
+ * Persists wallpapers.json to ~/.cache/nandoroid/naive_wallpapers.json with a 24h TTL.
  */
 Singleton {
     id: root
@@ -16,10 +17,15 @@ Singleton {
     readonly property alias results: naiveModel
     property bool loading: false
     property string errorMessage: ""
-    
+
     readonly property string baseUrl: "https://raw.githubusercontent.com/na-ive/wallpapers/main/"
     readonly property string previewBaseUrl: "https://raw.githubusercontent.com/na-ive/wallpapers/gh-pages/"
     readonly property string jsonUrl: "https://raw.githubusercontent.com/na-ive/wallpapers/gh-pages/wallpapers.json"
+    readonly property string cachePath: Directories.genericCache + "/nandoroid/naive_wallpapers.json"
+    readonly property real cacheTtlMs: 24 * 60 * 60 * 1000
+
+    property bool _diskCacheLoaded: false
+    property double _lastFetchedAt: 0
 
     ListModel {
         id: naiveModel
@@ -27,12 +33,69 @@ Singleton {
 
     signal fetchFinished()
 
-    function fetch() {
-        if (naiveModel.count > 0 && !root.errorMessage) return; // Cache results
-        
+    function _populateFromArray(response) {
+        if (!Array.isArray(response)) return;
+        const decorated = response.map(item => ({
+            ts: Date.parse(item.mtime) || 0,
+            item: item
+        }));
+        decorated.sort((a, b) => b.ts - a.ts);
+
+        naiveModel.clear();
+        const batch = decorated.map(d => {
+            const item = d.item;
+            return {
+                "id": item.wallhaven_id || item.filename.split('.')[0],
+                "wallhaven_id": item.wallhaven_id || "",
+                "filename": item.filename,
+                "preview": root.previewBaseUrl + (item.preview || item.thumbnail),
+                "full": root.baseUrl + item.filename,
+                "color": item.color || "#000000",
+                "is_naive": true
+            };
+        });
+        for (let i = 0; i < batch.length; i++) {
+            naiveModel.append(batch[i]);
+        }
+    }
+
+    function _saveDiskCache(rawArray) {
+        const payload = JSON.stringify({ fetchedAt: Date.now(), items: rawArray });
+        Quickshell.execDetached([
+            "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+            "sh", payload, root.cachePath
+        ]);
+    }
+
+    FileView {
+        id: naiveCacheFile
+        path: "file://" + root.cachePath
+        onLoaded: {
+            root._diskCacheLoaded = true;
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
+                    root._lastFetchedAt = Number(parsed.fetchedAt) || 0;
+                    if (naiveModel.count === 0) {
+                        root._populateFromArray(parsed.items);
+                    }
+                }
+            } catch (e) {}
+        }
+        onLoadFailed: () => {
+            root._diskCacheLoaded = true;
+        }
+    }
+
+    function fetch(force = false) {
+        if (!force && naiveModel.count > 0 && !root.errorMessage) {
+            if (root._lastFetchedAt === 0 || (Date.now() - root._lastFetchedAt) < root.cacheTtlMs) {
+                return;
+            }
+        }
+
         root.loading = true;
         root.errorMessage = "";
-        naiveModel.clear();
 
         const xhr = new XMLHttpRequest();
         xhr.open("GET", root.jsonUrl);
@@ -43,28 +106,15 @@ Singleton {
                     try {
                         const response = JSON.parse(xhr.responseText);
                         if (Array.isArray(response)) {
-                            // Sort by mtime descending (newest first)
-                            response.sort((a, b) => new Date(b.mtime) - new Date(a.mtime));
-                            
-                            const newItems = response.map(item => ({
-                                "id": item.wallhaven_id || item.filename.split('.')[0],
-                                "wallhaven_id": item.wallhaven_id || "",
-                                "filename": item.filename,
-                                "preview": root.previewBaseUrl + (item.preview || item.thumbnail),
-                                "full": root.baseUrl + item.filename,
-                                "color": item.color || "#000000",
-                                "is_naive": true
-                            }));
-                            
-                            for (let i = 0; i < newItems.length; i++) {
-                                naiveModel.append(newItems[i]);
-                            }
+                            root._lastFetchedAt = Date.now();
+                            root._populateFromArray(response);
+                            root._saveDiskCache(response);
                         }
                     } catch (e) {
                         console.error("[Na-ive] Parse error:", e);
-                        root.errorMessage = "Failed to parse wallpaper list";
+                        if (naiveModel.count === 0) root.errorMessage = "Failed to parse wallpaper list";
                     }
-                } else {
+                } else if (naiveModel.count === 0) {
                     root.errorMessage = "Server error (" + xhr.status + ")";
                 }
                 root.fetchFinished();
@@ -72,7 +122,7 @@ Singleton {
         };
         xhr.onerror = function() {
             root.loading = false;
-            root.errorMessage = "Network error. Check connection.";
+            if (naiveModel.count === 0) root.errorMessage = "Network error. Check connection.";
             root.fetchFinished();
         };
         xhr.send();
@@ -83,11 +133,10 @@ Singleton {
 
         Quickshell.execDetached(["mkdir", "-p", root.wallpaperDir]);
 
-        // Check if file exists and is a valid image (not 0 bytes or HTML)
         const checkProc = createProcess.createObject(null, {
-            command: ["sh", "-c", 'if [ -f "$1" ] && file "$1" | grep -iqE "image|bitmap"; then exit 0; else rm -f "$1"; exit 1; fi', "sh", fullPath]
+            command: ["sh", "-c", 'if [ -s "$1" ] && file "$1" | grep -iqE "image|bitmap"; then exit 0; else rm -f "$1"; exit 1; fi', "sh", fullPath]
         });
-        
+
         checkProc.exited.connect((exitCode) => {
             if (exitCode === 0) {
                 if (apply) {
@@ -107,8 +156,8 @@ Singleton {
                     const p = createProcess.createObject(null, {
                         command: ["sh", "-c", 'curl -s -L "$1" -o "$2" && file "$2" | grep -iqE "image|bitmap"', "sh", url, fullPath]
                     });
-                    p.exited.connect((exitCode) => {
-                        if (exitCode === 0) {
+                    p.exited.connect((dlCode) => {
+                        if (dlCode === 0) {
                             if (GlobalStates.wallpaperSelectorTarget === "desktop") {
                                 Wallpapers.select("file://" + fullPath);
                             } else {
@@ -124,7 +173,7 @@ Singleton {
                     p.running = true;
                 } else {
                     Quickshell.execDetached([
-                        "sh", "-c", 
+                        "sh", "-c",
                         'curl -s -L "$1" -o "$2" && file "$2" | grep -iqE "image|bitmap" && notify-send -a "NAnDoroid" -i "$3" -- "Na-ive Wallpapers" "Downloaded: $4" || (rm -f "$2" && notify-send -a "NAnDoroid" -i "$3" -- "Na-ive Wallpapers" "Download failed.")',
                         "sh", url, fullPath, root.nandoroidIcon, filename
                     ]);
@@ -136,9 +185,9 @@ Singleton {
 
     function sendNotification(title, body) {
         Quickshell.execDetached([
-            "notify-send", 
-            "-a", "NAnDoroid", 
-            "-i", root.nandoroidIcon, 
+            "notify-send",
+            "-a", "NAnDoroid",
+            "-i", root.nandoroidIcon,
             "--", title, body
         ]);
     }

@@ -137,15 +137,15 @@ Item {
         // Restore search state
         if (wallhavenMode) {
             headerSearch.text = wallhavenSearch;
-            // If empty, fetch defaults
-            if (headerSearch.text === "") WallhavenService.search("");
+            // Only fetch defaults if no cached results exist yet
+            if (headerSearch.text === "" && WallhavenService.results.count === 0) WallhavenService.search("");
         } else if (naiveMode) {
             headerSearch.text = naiveSearch;
-            NaIveWallpaperService.fetch();
+            if (NaIveWallpaperService.results.count === 0) NaIveWallpaperService.fetch();
         } else if (liveMode) {
             headerSearch.text = liveSearch;
             WallpaperEngineService.searchQuery = liveSearch;
-            WallpaperEngineService.fetch();
+            if (WallpaperEngineService.allResults.count === 0) WallpaperEngineService.fetch();
         } else {
             headerSearch.text = localSearch;
             if (!favMode && !liveMode) {
@@ -159,6 +159,13 @@ Item {
 
     property alias searchFilter: headerSearch.text
     
+    Timer {
+        id: localFilterDebounce
+        interval: 80
+        repeat: false
+        onTriggered: localRecursiveModel.refresh()
+    }
+
     onSearchFilterChanged: {
         if (_switchingMode) return;
         
@@ -173,7 +180,7 @@ Item {
             WallpaperEngineService.searchQuery = searchFilter
         } else {
             Wallpapers.searchQuery = searchFilter
-            localRecursiveModel.refresh()
+            localFilterDebounce.restart()
         }
     }
 
@@ -190,8 +197,7 @@ Item {
         wallhavenSearch = "";
         naiveSearch = "";
         liveSearch = "";
-        WallhavenService.results.clear();
-        NaIveWallpaperService.results.clear();
+        // Keep Wallhaven & NaIve results cached for instant reopen
         mainSelector.closed()
     }
     function selectWallpaper(path) {
@@ -369,24 +375,19 @@ Item {
                                 if (mainSelector.favMode) {
                                     if (Wallpapers.selectRandomFavorite())
                                         mainSelector.close();
-                                } else if (Wallpapers.directory) {
-                                    var d = Wallpapers.directory.toString();
-                                    if (d.startsWith("file://")) d = d.substring(7);
-                                    randProc.command = ["bash", "-c", `find "${d}" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.avif" \\) | shuf -n 1`];
-                                    randProc.running = true;
-                                }
-                            }
-
-                            Process {
-                                id: randProc
-                                command: ["true"]
-                                running: false
-                                stdout: StdioCollector { id: randOut }
-                                onExited: {
-                                    var result = randOut.text.trim();
-                                    if (result) {
-                                        Wallpapers.select(result);
+                                } else {
+                                    const pool = Wallpapers.recursiveWallpapers.filter(it => !it.isVideo);
+                                    if (pool.length > 0) {
+                                        const picked = pool[Math.floor(Math.random() * pool.length)].fullPath;
+                                        Wallpapers.select(picked);
                                         mainSelector.close();
+                                    } else if (Wallpapers.folderModel && Wallpapers.folderModel.count > 0) {
+                                        const idx = Math.floor(Math.random() * Wallpapers.folderModel.count);
+                                        const fp = Wallpapers.folderModel.get(idx, "filePath") || Wallpapers.folderModel.get(idx, "fileUrl");
+                                        if (fp) {
+                                            Wallpapers.select(fp);
+                                            mainSelector.close();
+                                        }
                                     }
                                 }
                             }
@@ -927,15 +928,31 @@ Item {
 
                                         ThumbnailImage {
                                             anchors.fill: parent
+                                            radius: 0
+                                            maxCacheSize: 512
                                             sourcePath: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode || delegateRoot.inLiveMode) ? "" : currentFilePath
                                             visible: sourcePath !== ""
                                         }
 
-                                        AnimatedImage {
-                                            anchors.fill: parent; source: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode || delegateRoot.inLiveMode) ? previewPath : ""
+                                        Image {
+                                            anchors.fill: parent
+                                            source: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) ? previewPath : ""
                                             fillMode: Image.PreserveAspectCrop
-                                            visible: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode || delegateRoot.inLiveMode) && source != ""
-                                            asynchronous: true; cache: true; playing: true
+                                            sourceSize: Qt.size(400, 225)
+                                            visible: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) && source != ""
+                                            asynchronous: true
+                                            cache: true
+                                        }
+
+                                        AnimatedImage {
+                                            anchors.fill: parent
+                                            source: delegateRoot.inLiveMode ? previewPath : ""
+                                            fillMode: Image.PreserveAspectCrop
+                                            sourceSize: Qt.size(400, 225)
+                                            visible: delegateRoot.inLiveMode && source != ""
+                                            asynchronous: true
+                                            cache: true
+                                            playing: delegateRoot.inLiveMode && (imgHover.hovered || delegateRoot.isSelected)
                                         }
 
                                         // Highlight border: selected (live preview) or currently applied wallpaper
@@ -1195,8 +1212,9 @@ Item {
                                 anchors.fill: parent
                                 source: mainSelector.selectedWallpaper ? mainSelector.selectedWallpaper.preview : ""
                                 fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(480, 270)
                                 asynchronous: true
-                                playing: true
+                                playing: mainSelector.visible && mainSelector.showDetails
                                 cache: true
                             }
 
@@ -1278,29 +1296,20 @@ Item {
                                             visible: propType === "combo"
                                             Layout.fillWidth: true
                                             searchable: false
-                                            text: {
-                                                if (!options_json || options_json === "" || options_json === "[]") return "";
-                                                try {
-                                                    let opts = JSON.parse(options_json);
-                                                    let current = opts.find(o => String(o.value) === String(valNum) || String(o.value) === String(valStr));
-                                                    return current ? current.label : "";
-                                                } catch(e) { return ""; }
-                                            }
-                                            model: {
+                                            readonly property var parsedOptions: {
                                                 if (!options_json || options_json === "" || options_json === "[]") return [];
-                                                try {
-                                                    let opts = JSON.parse(options_json);
-                                                    return opts.map(o => o.label);
-                                                } catch(e) { return []; }
+                                                try { return JSON.parse(options_json); } catch(e) { return []; }
                                             }
+                                            text: {
+                                                const current = parsedOptions.find(o => String(o.value) === String(valNum) || String(o.value) === String(valStr));
+                                                return current ? current.label : "";
+                                            }
+                                            model: parsedOptions.map(o => o.label)
                                             onAccepted: (label) => {
-                                                try {
-                                                    let opts = JSON.parse(options_json);
-                                                    let found = opts.find(o => o.label === label);
-                                                    if (found) {
-                                                        WallpaperEngineService.updateProperty(propKey, found.value);
-                                                    }
-                                                } catch(e) {}
+                                                const found = parsedOptions.find(o => o.label === label);
+                                                if (found) {
+                                                    WallpaperEngineService.updateProperty(propKey, found.value);
+                                                }
                                             }
                                         }
 

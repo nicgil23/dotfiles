@@ -7,7 +7,7 @@ import "../core/functions" as Functions
 
 /**
  * Service for interacting with Wallhaven API.
- * Uses secure process execution with positional parameters.
+ * Includes in-memory LRU search cache (15m TTL) and downloaded ID memoization.
  */
 Singleton {
     id: root
@@ -21,13 +21,53 @@ Singleton {
     property int currentPage: 1
     property string errorMessage: ""
 
+    readonly property int cacheTtlMs: 15 * 60 * 1000
+    readonly property int maxCacheEntries: 25
+    property var _searchCache: ({})
+    property var _cacheOrder: []
+    property var _downloadedIds: ({})
+
     ListModel {
         id: wallhavenModel
     }
 
     signal searchFinished()
 
-    function search(query, isMoreLikeThis = false, page = 1) {
+    function _storeCache(key, items, total) {
+        const idx = _cacheOrder.indexOf(key);
+        if (idx !== -1) _cacheOrder.splice(idx, 1);
+        _cacheOrder.push(key);
+        _searchCache[key] = { ts: Date.now(), items: items, total: total };
+        while (_cacheOrder.length > maxCacheEntries) {
+            const oldest = _cacheOrder.shift();
+            delete _searchCache[oldest];
+        }
+    }
+
+    function _applyItems(items, total, page) {
+        if (page === 1) wallhavenModel.clear();
+        for (let i = 0; i < items.length; i++) {
+            wallhavenModel.append(items[i]);
+        }
+        root.totalResults = total;
+    }
+
+    function search(query, isMoreLikeThis = false, page = 1, forceRefresh = false) {
+        const cacheKey = `${query}|${isMoreLikeThis}|${page}`;
+        const allowCache = !forceRefresh && !(query === "" && !isMoreLikeThis && forceRefresh);
+        if (allowCache && _searchCache[cacheKey]) {
+            const entry = _searchCache[cacheKey];
+            if ((Date.now() - entry.ts) < cacheTtlMs) {
+                root.lastQuery = query;
+                root.currentPage = page;
+                root.errorMessage = "";
+                root.loading = false;
+                root._applyItems(entry.items, entry.total, page);
+                root.searchFinished();
+                return;
+            }
+        }
+
         root.loading = true;
         root.lastQuery = query;
         root.currentPage = page;
@@ -39,14 +79,14 @@ Singleton {
 
         let sorting = (query === "" && !isMoreLikeThis) ? "random" : "relevance";
         let url = "https://wallhaven.cc/api/v1/search?purity=100&sorting=" + sorting + "&page=" + page;
-        
+
         if (isMoreLikeThis) {
             url += "&q=like:" + query;
         } else if (query !== "") {
             const safeQuery = query + " -people -portrait";
             url += "&q=" + encodeURIComponent(safeQuery);
         } else {
-            url += "&categories=110"; 
+            url += "&categories=110";
         }
 
         const xhr = new XMLHttpRequest();
@@ -66,12 +106,10 @@ Singleton {
                                 "resolution": (item.dimension_x && item.dimension_y) ? (item.dimension_x + "x" + item.dimension_y) : "Unknown",
                                 "file_type": item.file_type || "image/jpeg"
                             }));
-                            
-                            for (let i = 0; i < newItems.length; i++) {
-                                wallhavenModel.append(newItems[i]);
-                            }
-                            
-                            root.totalResults = response.meta ? response.meta.total : wallhavenModel.count;
+
+                            const total = response.meta ? response.meta.total : newItems.length;
+                            root._storeCache(cacheKey, newItems, total);
+                            root._applyItems(newItems, total, page);
                         }
                     } catch (e) {
                         console.error("[Wallhaven] Parse error:", e);
@@ -93,41 +131,49 @@ Singleton {
         xhr.send();
     }
 
+    function _applyOrNotifyExisting(fullPath, fileName, apply) {
+        if (apply) {
+            if (GlobalStates.wallpaperSelectorTarget === "desktop") {
+                Wallpapers.select("file://" + fullPath);
+            } else {
+                Wallpapers.selectForLockscreen("file://" + fullPath);
+            }
+            root.sendNotification("Wallhaven", "Already exists. Applied!");
+        } else {
+            root.sendNotification("Wallhaven", "Already downloaded: " + fileName);
+        }
+    }
+
     function download(url, id, fileType, apply = false) {
         const ext = fileType === "image/png" ? "png" : "jpg";
         const fileName = "wallhaven-" + id + "." + ext;
         const fullPath = root.wallpaperDir + "/" + fileName;
 
+        if (root._downloadedIds[fileName]) {
+            root._applyOrNotifyExisting(fullPath, fileName, apply);
+            return;
+        }
+
         Quickshell.execDetached(["mkdir", "-p", root.wallpaperDir]);
 
-        // Check if file exists first to save bandwidth and time
         const checkProc = createProcess.createObject(null, {
-            command: ["sh", "-c", 'if [ -f "$1" ]; then exit 0; else exit 1; fi', "sh", fullPath]
+            command: ["sh", "-c", 'if [ -s "$1" ]; then exit 0; else exit 1; fi', "sh", fullPath]
         });
-        
+
         checkProc.exited.connect((exitCode) => {
             if (exitCode === 0) {
-                // File exists
-                if (apply) {
-                    if (GlobalStates.wallpaperSelectorTarget === "desktop") {
-                        Wallpapers.select("file://" + fullPath);
-                    } else {
-                        Wallpapers.selectForLockscreen("file://" + fullPath);
-                    }
-                    root.sendNotification("Wallhaven", "Already exists. Applied!");
-                } else {
-                    root.sendNotification("Wallhaven", "Already downloaded: " + fileName);
-                }
+                root._downloadedIds[fileName] = true;
+                root._applyOrNotifyExisting(fullPath, fileName, apply);
                 checkProc.destroy();
             } else {
-                // File does not exist, proceed to download
                 checkProc.destroy();
                 if (apply) {
                     const p = createProcess.createObject(null, {
                         command: ["sh", "-c", 'curl -L "$1" -o "$2"', "sh", url, fullPath]
                     });
-                    p.exited.connect((exitCode) => {
-                        if (exitCode === 0) {
+                    p.exited.connect((dlCode) => {
+                        if (dlCode === 0) {
+                            root._downloadedIds[fileName] = true;
                             if (GlobalStates.wallpaperSelectorTarget === "desktop") {
                                 Wallpapers.select("file://" + fullPath);
                             } else {
@@ -141,11 +187,18 @@ Singleton {
                     });
                     p.running = true;
                 } else {
-                    Quickshell.execDetached([
-                        "sh", "-c", 
-                        'curl -L "$1" -o "$2" && notify-send -a "NAnDoroid" -i "$3" -- "Wallhaven" "Downloaded: $4"',
-                        "sh", url, fullPath, root.nandoroidIcon, fileName
-                    ]);
+                    const p = createProcess.createObject(null, {
+                        command: [
+                            "sh", "-c",
+                            'curl -L "$1" -o "$2" && notify-send -a "NAnDoroid" -i "$3" -- "Wallhaven" "Downloaded: $4"',
+                            "sh", url, fullPath, root.nandoroidIcon, fileName
+                        ]
+                    });
+                    p.exited.connect((dlCode) => {
+                        if (dlCode === 0) root._downloadedIds[fileName] = true;
+                        p.destroy();
+                    });
+                    p.running = true;
                 }
             }
         });
@@ -154,9 +207,9 @@ Singleton {
 
     function sendNotification(title, body) {
         Quickshell.execDetached([
-            "notify-send", 
-            "-a", "NAnDoroid", 
-            "-i", root.nandoroidIcon, 
+            "notify-send",
+            "-a", "NAnDoroid",
+            "-i", root.nandoroidIcon,
             "--", title, body
         ]);
     }
