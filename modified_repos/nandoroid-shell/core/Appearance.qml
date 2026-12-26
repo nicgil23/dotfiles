@@ -340,87 +340,63 @@ Singleton {
         property color colNotchActive: "#1E1E1E" // Active/foreground items on notch (dark for contrast)
     }
 
-    // Process to determine the top color of the wallpaper
+    // Cached wallpaper lightness calculator (replaces 2 uncached magick spawns)
     Process {
-        id: wpLightnessProc
-        property string wpPath: {
+        id: lightnessProc
+        readonly property string desktopWpPath: {
             if (!Config.ready || !Config.options.appearance || !Config.options.appearance.background) return "";
             return Config.options.appearance.background.wallpaperPath.toString().replace("file://", "");
         }
-        
-        command: wpPath ? [
-            "magick", wpPath, 
-            "-gravity", "North", 
-            "-crop", "100%x40+0+0",
-            "-colorspace", "Gray",
-            "-scale", "1x1!", 
-            "-format", "%[fx:mean]", 
-            "info:"
-        ] : []
-        
-        Component.onCompleted: {
-            if (wpPath !== "") running = true;
-        }
-        
-        onWpPathChanged: {
-            if (wpPath !== "") {
-                if (running) {
-                    running = false;
-                    Qt.callLater(() => { running = true; });
-                } else {
-                    running = true;
-                }
-            }
-        }
-        
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let meanStr = this.text.trim();
-                let mean = parseFloat(meanStr);
-                if (!isNaN(mean)) {
-                    // if mean lightness > 0.6, consider the wallpaper light and use dark text
-                    root.colors.statusBarDarkText = mean > 0.6;
-                }
-            }
-        }
-    }
-
-    // Process to determine the overall lightness of the lockscreen wallpaper
-    Process {
-        id: lockLightnessProc
-        property string wpPath: {
+        readonly property string lockWpPath: {
             if (!Config.ready) return "";
             if (Config.options.lock && Config.options.lock.useSeparateWallpaper && Config.options.lock.wallpaperPath !== "") {
                 return Config.options.lock.wallpaperPath.toString().replace("file://", "");
             }
-            if (!Config.options.appearance || !Config.options.appearance.background) return "";
-            return Config.options.appearance.background.wallpaperPath.toString().replace("file://", "");
+            return desktopWpPath;
         }
-        
-        command: wpPath ? ["magick", wpPath, "-gravity", "North", "-crop", "50%x30%+0+30%", "-scale", "1x1!", "-format", "%[fx:mean]", "info:"] : []
-        
-        Component.onCompleted: {
-            if (wpPath !== "") running = true;
-        }
-                
-        onWpPathChanged: {
-            if (wpPath !== "") {
-                if (running) {
-                    running = false;
-                    Qt.callLater(() => { running = true; });
-                } else {
-                    running = true;
-                }
+        readonly property string pairKey: desktopWpPath + "|" + lockWpPath
+        property var _memCache: ({})
+        property string _pendingKey: ""
+
+        command: [
+            Quickshell.shellPath("scripts/wallpaper/wallpaper_lightness.sh"),
+            desktopWpPath,
+            lockWpPath
+        ]
+
+        function trigger() {
+            if (desktopWpPath === "" && lockWpPath === "") return;
+            const cached = _memCache[pairKey];
+            if (cached) {
+                if (!isNaN(cached.topMean)) root.colors.statusBarDarkText = cached.topMean > 0.6;
+                if (!isNaN(cached.lockMean)) root.colors.lockscreenDarkText = cached.lockMean > 0.55;
+                return;
+            }
+            _pendingKey = pairKey;
+            if (running) {
+                running = false;
+                Qt.callLater(() => { running = true; });
+            } else {
+                running = true;
             }
         }
-        
+
+        Component.onCompleted: trigger()
+        onPairKeyChanged: trigger()
+
         stdout: StdioCollector {
             onStreamFinished: {
-                let meanStr = this.text.trim();
-                let mean = parseFloat(meanStr);
-                if (!isNaN(mean)) {
-                    // if mean lightness > 0.55 (slightly adjusted to account for scrim), use dark text
-                    root.colors.lockscreenDarkText = mean > 0.55;
+                const parts = this.text.trim().split(/\s+/);
+                const topMean = parts.length > 0 ? parseFloat(parts[0]) : NaN;
+                const lockMean = parts.length > 1 ? parseFloat(parts[1]) : NaN;
+                if (!isNaN(topMean)) {
+                    root.colors.statusBarDarkText = topMean > 0.6;
+                }
+                if (!isNaN(lockMean)) {
+                    root.colors.lockscreenDarkText = lockMean > 0.55;
+                }
+                if (lightnessProc._pendingKey !== "" && (!isNaN(topMean) || !isNaN(lockMean))) {
+                    lightnessProc._memCache[lightnessProc._pendingKey] = { topMean: topMean, lockMean: lockMean };
                 }
             }
         }

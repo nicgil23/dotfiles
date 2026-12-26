@@ -15,11 +15,53 @@ Singleton {
     readonly property list<string> imagePatterns: ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.avif"]
 
     property list<string> favorites: []
+    property var _favoritesMap: ({})
     property var recursiveWallpapers: []
+    property double lastScanTime: 0
+
+    onFavoritesChanged: {
+        let map = {};
+        for (let i = 0; i < favorites.length; i++) {
+            map[favorites[i].toLowerCase()] = true;
+        }
+        _favoritesMap = map;
+    }
+
+    readonly property var basicThemes: [
+        { file: "angel.json", colors: ["#5682A3"] },
+        { file: "angel_light.json", colors: ["#5682A3"] },
+        { file: "ayu.json", colors: ["#ffb454"] },
+        { file: "cobalt2.json", colors: ["#ffc600"] },
+        { file: "cursor.json", colors: ["#2DD5B7"] },
+        { file: "dracula.json", colors: ["#bd93f9"] },
+        { file: "flexoki.json", colors: ["#ceb3a2"] },
+        { file: "frappe.json", colors: ["#ca9ee6"] },
+        { file: "github.json", colors: ["#d73a49"] },
+        { file: "gruvbox.json", colors: ["#fab387"] },
+        { file: "kanagawa.json", colors: ["#7e9cd8"] },
+        { file: "latte.json", colors: ["#8839ef"] },
+        { file: "macchiato.json", colors: ["#c6a0f6"] },
+        { file: "material_ocean.json", colors: ["#89ddff"] },
+        { file: "matrix.json", colors: ["#00FF41"] },
+        { file: "mercury.json", colors: ["#E0E0E0"] },
+        { file: "mocha.json", colors: ["#cba6f7"] },
+        { file: "nord.json", colors: ["#88c0d0"] },
+        { file: "open_code.json", colors: ["#2DD5B7"] },
+        { file: "orng.json", colors: ["#FF9500"] },
+        { file: "osaka_jade.json", colors: ["#00A676"] },
+        { file: "rose_pine.json", colors: ["#c4a7e7"] },
+        { file: "sakura.json", colors: ["#d4869c"] },
+        { file: "samurai.json", colors: ["#c41e3a"] },
+        { file: "synthwave84.json", colors: ["#36f9f6"] },
+        { file: "vercel.json", colors: ["#0070F3"] },
+        { file: "vesper.json", colors: ["#FFC799"] },
+        { file: "zen_burn.json", colors: ["#8cd0d3"] },
+        { file: "zen_garden.json", colors: ["#7a9a7a"] }
+    ]
 
     Process {
         id: recursiveScanProc
-        running: true
+        running: false
         command: ["bash", "-c", "WP_DIR=\"\"; if [ -d \"$HOME/Pictures/wallpapers\" ]; then WP_DIR=\"$HOME/Pictures/wallpapers\"; elif [ -d \"$HOME/Pictures/Wallpapers\" ]; then WP_DIR=\"$HOME/Pictures/Wallpapers\"; fi; if [ -n \"$WP_DIR\" ]; then find -L \"$WP_DIR\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.avif' -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.webm' \\) 2>/dev/null | sort -u; fi"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -40,26 +82,29 @@ Singleton {
                     });
                 }
                 root.recursiveWallpapers = items;
+                root.lastScanTime = Date.now();
             }
         }
     }
 
-    function refreshRecursiveWallpapers() {
-        recursiveScanProc.running = false;
+    function refreshRecursiveWallpapers(force = false) {
+        if (!force && root.recursiveWallpapers.length > 0 && (Date.now() - root.lastScanTime) < 30000) {
+            return;
+        }
+        if (recursiveScanProc.running) {
+            if (!force) return;
+            recursiveScanProc.running = false;
+        }
         recursiveScanProc.running = true;
     }
 
     function notifyFileDeleted(path) {
-        refreshRecursiveWallpapers();
+        refreshRecursiveWallpapers(true);
     }
 
     function isFavorite(path) {
         const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString();
-        // Case-insensitive check for favorites
-        for (let i = 0; i < favorites.length; i++) {
-            if (favorites[i].toLowerCase() === cleanPath.toLowerCase()) return true;
-        }
-        return false;
+        return root._favoritesMap[cleanPath.toLowerCase()] === true;
     }
 
     function toggleFavorite(path) {
@@ -167,13 +212,16 @@ Singleton {
         }
     }
 
-    // Helper process to generate material colors
+    readonly property string matugenCachedScript: Quickshell.shellPath("scripts/colors/matugen_cached.sh")
+    property string _lastLockJsonStr: ""
+
+    // Helper process to generate material colors (memoized via matugen_cached.sh)
     Process {
         id: matugenProc
-        command: ["bash", "-c", `matugen -c ~/.config/matugen/config.toml -t "$1" -m "$2" image "$3" --source-color-index 0`, "matugen", scheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), filePath]
+        command: [root.matugenCachedScript, "image", scheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), filePath]
         property string filePath
         property string scheme: Config.options.appearance.background.matugenScheme || "scheme-tonal-spot"
-        
+
         onRunningChanged: if (running) CavaService.stop(); else CavaService.start();
 
         stderr: StdioCollector {
@@ -188,7 +236,7 @@ Singleton {
 
     Process {
         id: matugenColorProc
-        command: ["bash", "-c", `matugen -c ~/.config/matugen/config.toml -t "$1" -m "$2" color hex "$3"`, "matugen", scheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), hexColor]
+        command: [root.matugenCachedScript, "color", scheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), hexColor]
         property string hexColor
         property string scheme: {
             // When in Basic mode, always use tonal-spot for the system generation
@@ -208,13 +256,12 @@ Singleton {
         }
     }
 
-    // Process to generate lockscreen matugen colors (output as JSON, no config file needed)
+    // Process to generate lockscreen matugen colors (cached flat JSON via matugen_cached.sh)
     Process {
         id: matugenLockscreenProc
         command: [
-            "bash", "-c",
-            `matugen --dry-run -t "$1" -m "$2" image "$3" --source-color-index 0 -j hex --old-json-output`,
-            "matugen",
+            root.matugenCachedScript,
+            "lock-json",
             scheme,
             (Config.options.appearance.background.darkmode ? "dark" : "light"),
             filePath
@@ -230,15 +277,14 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const json = JSON.parse(this.text);
-                    const mode = Config.options.appearance.background.darkmode ? "dark" : "light";
-                    const flat = {};
-                    for (const key in json.colors) {
-                        flat[key] = json.colors[key][mode] || json.colors[key]["default"];
-                    }
+                    const trimmed = this.text.trim();
+                    if (trimmed === "") return;
+                    const flat = JSON.parse(trimmed);
                     const flatStr = JSON.stringify(flat, null, 2);
+                    if (flatStr === root._lastLockJsonStr) return;
+                    root._lastLockJsonStr = flatStr;
                     Quickshell.execDetached([
-                        "sh", "-c", 'printf "%s" "$1" > "$2"',
+                        "sh", "-c", 'printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
                         "sh", flatStr, Directories.generatedLockColorsPath
                     ]);
                 } catch(e) {
@@ -520,38 +566,7 @@ Singleton {
     }
 
     function findBasicThemeByFile(fileName) {
-        const basicThemes = [
-            { file: "angel.json", colors: ["#5682A3"] },
-            { file: "angel_light.json", colors: ["#5682A3"] },
-            { file: "ayu.json", colors: ["#ffb454"] },
-            { file: "cobalt2.json", colors: ["#ffc600"] },
-            { file: "cursor.json", colors: ["#2DD5B7"] },
-            { file: "dracula.json", colors: ["#bd93f9"] },
-            { file: "flexoki.json", colors: ["#ceb3a2"] },
-            { file: "frappe.json", colors: ["#ca9ee6"] },
-            { file: "github.json", colors: ["#d73a49"] },
-            { file: "gruvbox.json", colors: ["#fab387"] },
-            { file: "kanagawa.json", colors: ["#7e9cd8"] },
-            { file: "latte.json", colors: ["#8839ef"] },
-            { file: "macchiato.json", colors: ["#c6a0f6"] },
-            { file: "material_ocean.json", colors: ["#89ddff"] },
-            { file: "matrix.json", colors: ["#00FF41"] },
-            { file: "mercury.json", colors: ["#E0E0E0"] },
-            { file: "mocha.json", colors: ["#cba6f7"] },
-            { file: "nord.json", colors: ["#88c0d0"] },
-            { file: "open_code.json", colors: ["#2DD5B7"] },
-            { file: "orng.json", colors: ["#FF9500"] },
-            { file: "osaka_jade.json", colors: ["#00A676"] },
-            { file: "rose_pine.json", colors: ["#c4a7e7"] },
-            { file: "sakura.json", colors: ["#d4869c"] },
-            { file: "samurai.json", colors: ["#c41e3a"] },
-            { file: "synthwave84.json", colors: ["#36f9f6"] },
-            { file: "vercel.json", colors: ["#0070F3"] },
-            { file: "vesper.json", colors: ["#FFC799"] },
-            { file: "zen_burn.json", colors: ["#8cd0d3"] },
-            { file: "zen_garden.json", colors: ["#7a9a7a"] }
-        ];
-        return basicThemes.find(t => t.file === fileName);
+        return root.basicThemes.find(t => t.file === fileName);
     }
 
     function selectForLockscreen(path) {
@@ -851,9 +866,25 @@ Singleton {
             if (success) return;
         }
 
-        // 2. Directory-based recursive rotation
+        // 2. Directory-based recursive rotation (prefer in-memory scan cache for default dir)
         let targetDir = root._autoCycleDirectory;
         let cleanPath = (targetDir && targetDir !== "") ? (targetDir.toString().startsWith("file://") ? targetDir.toString().substring(7) : targetDir.toString()) : "";
+        const defaultDir = Directories.home.replace("file://", "") + "/Pictures/wallpapers";
+        const useCache = (cleanPath === "" || cleanPath.replace(/\/+$/, "") === defaultDir.replace(/\/+$/, "")) && root.recursiveWallpapers.length > 0;
+
+        if (useCache) {
+            const staticItems = root.recursiveWallpapers.filter(item => !item.isVideo);
+            if (staticItems.length > 0) {
+                const currentWP = Config.options.appearance.background.wallpaperPath.toString().replace("file://", "").toLowerCase();
+                let picked = staticItems[Math.floor(Math.random() * staticItems.length)].fullPath;
+                if (staticItems.length > 1 && picked.toLowerCase() === currentWP) {
+                    const alt = staticItems.filter(it => it.fullPath.toLowerCase() !== currentWP);
+                    if (alt.length > 0) picked = alt[Math.floor(Math.random() * alt.length)].fullPath;
+                }
+                root.select(picked);
+                return;
+            }
+        }
 
         const cmd = `
             WP_DIR="${cleanPath}"

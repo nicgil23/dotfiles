@@ -30,6 +30,31 @@ Scope {
     property string wallFg: ""
     property bool fgGenerating: false
     property bool unlockSuccess: false
+    property var _fgPathCache: ({})
+    property string _activeFgTarget: ""
+    readonly property string _fgIndexPath: Directories.genericCache + "/nandoroid/fg_index.json"
+
+    FileView {
+        id: fgIndexFile
+        path: "file://" + root._fgIndexPath
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && typeof parsed === "object") {
+                    root._fgPathCache = parsed;
+                    if (Config.ready) root.applyForegroundPreference();
+                }
+            } catch(e) {}
+        }
+    }
+
+    function _saveFgIndex() {
+        const data = JSON.stringify(root._fgPathCache);
+        Quickshell.execDetached([
+            "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+            "sh", data, root._fgIndexPath
+        ]);
+    }
 
     property string lockscreenWallpaper: {
         if (!Config.ready) return "";
@@ -74,9 +99,32 @@ Scope {
             root.wallFg = "";
             return;
         }
+
+        // Fast path: cached foreground path already known
+        const cached = root._fgPathCache[path];
+        if (cached && typeof cached === "string" && cached !== "") {
+            root.wallFg = "file://" + cached;
+            return;
+        }
+
+        // Deduplicate concurrent extraction for the same path
+        if (root._activeFgTarget === path && root.activeGenerations > 0) {
+            return;
+        }
         
         root.wallFg = ""; // Clear old image while generating
+        root._activeFgTarget = path;
         fgProcComponent.createObject(root, { targetPath: path });
+    }
+
+    function invalidateForegroundCache(path) {
+        const clean = trimFileProtocol(path);
+        if (clean === "" || !root._fgPathCache[clean]) return;
+        let next = Object.assign({}, root._fgPathCache);
+        delete next[clean];
+        root._fgPathCache = next;
+        root._saveFgIndex();
+        root.applyForegroundPreference();
     }
 
     property int activeGenerations: 0
@@ -99,6 +147,7 @@ Scope {
             onRunningChanged: {
                 if (!running) {
                     root.activeGenerations--
+                    if (root._activeFgTarget === targetPath) root._activeFgTarget = "";
                     this.destroy()
                 }
             }
@@ -106,8 +155,15 @@ Scope {
             stdout: SplitParser {
                 onRead: data => {
                     if (data.includes("FOREGROUND")) {
-                        if (targetPath === root.trimFileProtocol(root.lockscreenWallpaper)) {
-                            root.wallFg = "file://" + data.split(" ")[1];
+                        const outPath = data.substring(data.indexOf("FOREGROUND") + 10).trim();
+                        if (outPath !== "") {
+                            let next = Object.assign({}, root._fgPathCache);
+                            next[targetPath] = outPath;
+                            root._fgPathCache = next;
+                            root._saveFgIndex();
+                            if (targetPath === root.trimFileProtocol(root.lockscreenWallpaper)) {
+                                root.wallFg = "file://" + outPath;
+                            }
                         }
                     }
                 }

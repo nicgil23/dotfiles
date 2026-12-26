@@ -50,22 +50,30 @@ Singleton {
 
     // Ensure dirs and temp files exist (silences FileView warnings)
     Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", `${shellConfig}`])
-        Quickshell.execDetached(["mkdir", "-p", `${presetsPath}`])
-        Quickshell.execDetached(["mkdir", "-p", `${screenshotTemp}`])
-        Quickshell.execDetached(["mkdir", "-p", `${cache.toString().substring(7)}/nandoroid`])
-        
-        // Ensure matugen output dir exists
         const matugenFile = generatedMaterialThemePath;
         const matugenDir = matugenFile.substring(0, matugenFile.lastIndexOf('/'));
-        Quickshell.execDetached(["mkdir", "-p", matugenDir])
+        const stateDir = Functions.FileUtils.trimFileProtocol(state);
+        const genCache = genericCache;
+        Quickshell.execDetached([
+            "mkdir", "-p",
+            `${shellConfig}`,
+            `${presetsPath}`,
+            `${screenshotTemp}`,
+            `${genCache}/nandoroid/thumbnails`,
+            `${genCache}/nandoroid/coverArt`,
+            `${genCache}/nandoroid/wallpaper_picker/search_thumbs`,
+            `${genCache}/nandoroid/we_thumbs`,
+            `${genCache}/matugen/hook_hashes`,
+            `${genCache}/matugen/previews`,
+            `${genCache}/matugen/lock`,
+            matugenDir,
+            `${stateDir}/quickshell`
+        ])
 
         // Ensure GTK css files are writable regular files (not read-only symlinks)
         Quickshell.execDetached(["bash", "-c", "mkdir -p ~/.config/gtk-3.0 ~/.config/gtk-4.0 && for f in ~/.config/gtk-3.0/gtk.css ~/.config/gtk-4.0/gtk.css; do if [ -L \"$f\" ] || [ ! -w \"$f\" 2>/dev/null ]; then rm -f \"$f\" && touch \"$f\"; fi; done"])
 
         // Pre-create state files for FileView watchers
-        Quickshell.execDetached(["mkdir", "-p", `${Functions.FileUtils.trimFileProtocol(state)}/quickshell`])
-        Quickshell.execDetached(["touch", `${Functions.FileUtils.trimFileProtocol(state)}/quickshell/nandoroid_states.json`])
-        Quickshell.execDetached(["touch", "/tmp/nandoroid_cava.conf"])
+        Quickshell.execDetached(["touch", `${stateDir}/quickshell/nandoroid_states.json`, "/tmp/nandoroid_cava.conf"])
     }
 }

@@ -1,25 +1,45 @@
 #!/bin/bash
-# Script to generate a silhouette from a wallpaper using rembg
+# Generate/link a silhouette from a wallpaper for hyprlock backup,
+# reusing the shared SHA-256 foreground cache from extractFg.sh.
 
 WALLPAPER="$1"
 OUTPUT="$HOME/.cache/silhouette.png"
+NANDOROID_CACHE="$HOME/.cache/nandoroid"
+EXTRACT_SCRIPT="$HOME/dotfiles/modified_repos/nandoroid-shell/scripts/extractFg.sh"
 
-# We must ensure rembg is installed
+# Do NOT delete the existing silhouette when called without a valid wallpaper file
+# (e.g. during matugen color hex runs).
+if [ -z "$WALLPAPER" ] || [ ! -f "$WALLPAPER" ]; then
+    exit 0
+fi
+
+SRCHASH=$(sha256sum "$WALLPAPER" | awk '{print substr($1, 1, 10)}')
+CACHED="$NANDOROID_CACHE/foregrounds/${SRCHASH}.png"
+
+if [ -s "$CACHED" ]; then
+    touch "$CACHED" 2>/dev/null || true
+    ln -sf "$CACHED" "$OUTPUT"
+    exit 0
+fi
+
+if [ -x "$EXTRACT_SCRIPT" ]; then
+    if "$EXTRACT_SCRIPT" "$WALLPAPER" "$NANDOROID_CACHE" >/dev/null 2>&1 && [ -s "$CACHED" ]; then
+        ln -sf "$CACHED" "$OUTPUT"
+        exit 0
+    fi
+fi
+
+# Fallback if extractFg.sh is unavailable
 if ! command -v rembg &> /dev/null; then
     echo "rembg is not installed. Silhouette generation skipped."
-    # We clear the output file so hyprlock doesn't show the old silhouette
-    rm -f "$OUTPUT"
     exit 0
 fi
 
-if [ ! -f "$WALLPAPER" ]; then
-    echo "Wallpaper file not found: $WALLPAPER"
-    rm -f "$OUTPUT"
-    exit 0
+mkdir -p "$NANDOROID_CACHE/foregrounds"
+TMP="$CACHED.tmp.$$"
+if rembg i "$WALLPAPER" "$TMP" && [ -s "$TMP" ]; then
+    mv -f "$TMP" "$CACHED"
+    ln -sf "$CACHED" "$OUTPUT"
+else
+    rm -f "$TMP"
 fi
-
-echo "Generating silhouette for $WALLPAPER..."
-# Run rembg to remove background
-rembg i "$WALLPAPER" "$OUTPUT"
-
-echo "Silhouette generation complete!"

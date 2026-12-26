@@ -74,22 +74,9 @@ Flickable {
     ]
 
     property var matugenPreviews: ({})
-    property var pendingPreviews: ({})
+    property var _previewMemCache: ({})
     property string desktopSourceHex: ""
-
-    Timer {
-        id: batchUpdateTimer
-        interval: 200
-        repeat: false
-        onTriggered: {
-            let newPreviews = Object.assign({}, root.matugenPreviews);
-            for (let key in root.pendingPreviews) {
-                newPreviews[key] = root.pendingPreviews[key];
-            }
-            root.matugenPreviews = newPreviews;
-            root.pendingPreviews = {};
-        }
-    }
+    readonly property string matugenCachedScript: Quickshell.shellPath("scripts/colors/matugen_cached.sh")
 
     function sendNotification(title, body) {
         const iconPath = Quickshell.shellPath("assets/icons/NAnDoroid.svg");
@@ -103,139 +90,78 @@ Flickable {
         Quickshell.execDetached(cmd);
     }
 
+    function applyPreviewResult(data) {
+        if (!data) return;
+        if (data.sourceHex && typeof data.sourceHex === "string") {
+            root.desktopSourceHex = data.sourceHex;
+        }
+        if (data.schemes && typeof data.schemes === "object") {
+            let newPreviews = {};
+            for (const schemeId in data.schemes) {
+                if (data.schemes.hasOwnProperty(schemeId)) {
+                    newPreviews["desktop_" + schemeId] = data.schemes[schemeId];
+                }
+            }
+            root.matugenPreviews = newPreviews;
+        }
+    }
+
     Process {
         id: previewMatugen
-        command: root.desktopSourceHex === "" 
-            ? ["bash", "-c", `[ -f "$3" ] && matugen -c ~/.config/matugen/config.toml -t "$1" -m "$2" image "$3" --dry-run -j hex --old-json-output --source-color-index 0`, "matugen", currentScheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), currentPath]
-            : ["bash", "-c", `matugen -c ~/.config/matugen/config.toml -t "$1" -m "$2" color hex "$3" --dry-run -j hex --old-json-output`, "matugen", currentScheme, (Config.options.appearance.background.darkmode ? "dark" : "light"), root.desktopSourceHex]
-        property string currentScheme: ""
+        property string currentMode: "dark"
         property string currentPath: ""
-        property string currentSource: ""
-        
+        property string currentCacheKey: ""
+        command: [root.matugenCachedScript, "preview-all", currentMode, currentPath]
+
         stderr: StdioCollector {
             onStreamFinished: {
-                // Only notify on actual fatal errors to avoid spam during transitions
-                // We check if the text is long enough to be a real error message
                 if (this.text.length > 50 && (this.text.includes("Failed to generate base16 color schemes") || this.text.includes("Invalid PNG signature"))) {
                     root.sendNotification("Preview Error", "Failed to generate preview for this wallpaper.");
                 }
             }
         }
-        
+
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    // Extract only the part between { and last } to avoid extra output junk
                     const rawText = this.text.trim();
-                    const jsonStart = rawText.indexOf("{");
-                    const jsonEnd = rawText.lastIndexOf("}");
-                    if (jsonStart === -1 || jsonEnd === -1) {
-                        throw "No JSON";
+                    if (rawText === "") return;
+                    const data = JSON.parse(rawText);
+                    if (previewMatugen.currentCacheKey !== "") {
+                        root._previewMemCache[previewMatugen.currentCacheKey] = data;
                     }
-                    
-                    const data = JSON.parse(rawText.substring(jsonStart, jsonEnd + 1));
-                    
-                    if (root.desktopSourceHex === "" && data.colors && data.colors.source_color) {
-                        const sc = data.colors.source_color;
-                        let extracted = sc.default || (sc.light ? sc.light : (sc.dark ? sc.dark : ""));
-                        if (typeof extracted === 'object') extracted = extracted.color || "";
-                        if (typeof extracted === 'string' && extracted.startsWith("#")) {
-                            root.desktopSourceHex = extracted;
-                        }
-                    }
-                    
-                    const mode = Config.options.appearance.background.darkmode ? "dark" : "light";
-                    let colors = [];
-
-                    // Handle various matugen JSON formats (old vs new)
-                    if (data.colors) {
-                        if (data.colors.primary && typeof data.colors.primary === 'object') {
-                            // Pick a tone by mode, falling back to .default.
-                            const tone = (node) => (node && (node[mode] || node.default)) || "";
-                            // In light mode the normal primary/secondary/tertiary tones are deliberately
-                            // dark (inverse of the bright surface), making the preview swatches look harshly
-                            // contrasted against the card. Use *_container tones instead — they stay closer
-                            // to each scheme's real character while staying distinguishable. Dark mode keeps
-                            // the natural tones.
-                            const useContainer = (mode === "light");
-                            const container = (key) => {
-                                const node = data.colors[key + "_container"];
-                                return tone(node);
-                            };
-                            colors = [
-                                (useContainer && container("primary"))   || tone(data.colors.primary),
-                                (useContainer && container("secondary")) || tone(data.colors.secondary),
-                                (useContainer && container("tertiary"))  || tone(data.colors.tertiary)
-                            ];
-                        } else if (data.colors.light) {
-                             colors = [data.colors.light.primary, data.colors.light.surface_container_high, data.colors.light.secondary];
-                        }
-                    }
-                    
-                    if (colors.length > 0) {
-                        root.pendingPreviews[previewMatugen.currentSource + "_" + previewMatugen.currentScheme] = colors;
-                        batchUpdateTimer.restart();
-                    }
+                    root.applyPreviewResult(data);
                 } catch(e) {
-                    // Don't stop the iterate timer on error
+                    console.error("[WallpaperStyleSettings] Failed to parse cached previews:", e);
                 }
-                previewIterateTimer.start();
             }
-        }
-    }
-
-    property int previewIndex: 0
-    property string previewSource: "desktop"
-    Timer {
-        id: previewIterateTimer
-        interval: 50
-        repeat: false
-        onTriggered: {
-            if (!Config.ready || !Config.options.lock || !Config.options.appearance || WallpaperEngineService.isApplying) {
-                previewIterateTimer.start();
-                return;
-            }
-
-            if (previewIndex >= matugenSchemes.length) {
-                return;
-            }
-            
-            const scheme = matugenSchemes[previewIndex].id;
-            let path = Config.options.appearance && Config.options.appearance.background ? Config.options.appearance.background.wallpaperPath : "";
-            
-            if (WallpaperEngineService.active) {
-                path = WallpaperEngineService.screenshotPath;
-            }
-            
-            if (!path) {
-                previewIndex++;
-                previewIterateTimer.start();
-                return;
-            }
-
-            const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString();
-            
-            if (cleanPath === "") {
-                previewIndex++;
-                previewIterateTimer.start();
-                return;
-            }
-
-            previewMatugen.currentScheme = scheme;
-            previewMatugen.currentPath = cleanPath;
-            previewMatugen.currentSource = previewSource;
-            previewMatugen.running = true;
-            previewIndex++;
         }
     }
 
     function refreshPreviews() {
-        if (!Config.ready || previewIterateTimer.running || previewMatugen.running || WallpaperEngineService.isApplying) return;
-        previewIndex = 0;
-        previewSource = "desktop";
-        root.pendingPreviews = {};
-        root.desktopSourceHex = "";
-        previewIterateTimer.restart();
+        if (!Config.ready || !Config.options.lock || !Config.options.appearance || WallpaperEngineService.isApplying) return;
+        let path = Config.options.appearance && Config.options.appearance.background ? Config.options.appearance.background.wallpaperPath : "";
+        if (WallpaperEngineService.active) {
+            path = WallpaperEngineService.screenshotPath;
+        }
+        if (!path) return;
+
+        const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString();
+        if (cleanPath === "") return;
+
+        const mode = Config.options.appearance.background.darkmode ? "dark" : "light";
+        const key = cleanPath + "|" + mode;
+
+        if (root._previewMemCache[key]) {
+            root.applyPreviewResult(root._previewMemCache[key]);
+            return;
+        }
+
+        previewMatugen.running = false;
+        previewMatugen.currentMode = mode;
+        previewMatugen.currentPath = cleanPath;
+        previewMatugen.currentCacheKey = key;
+        previewMatugen.running = true;
     }
 
     Timer {

@@ -24,51 +24,53 @@ Singleton {
         return themesDir + bg.matugenThemeFile;
     }
 
+    property string _lastAppliedDesktop: ""
+    property string _lastAppliedLock: ""
+
+    function _parseToM3Map(fileContent) {
+        const json = JSON.parse(fileContent)
+        const mapped = {}
+        for (const key in json) {
+            if (json.hasOwnProperty(key)) {
+                const camelCaseKey = key.replace(/_([a-z])/g, (g) => g[1].toUpperCase())
+                mapped[`m3${camelCaseKey}`] = json[key]
+            }
+        }
+        return mapped
+    }
+
+    function _applyMappedObj(targetObj, mapped) {
+        for (const m3Key in mapped) {
+            if (targetObj.hasOwnProperty(m3Key)) {
+                targetObj[m3Key] = mapped[m3Key]
+            }
+        }
+        targetObj.darkmode = Functions.ColorUtils.isDark(targetObj.m3background)
+    }
+
     function reapplyTheme() {
+        root._lastAppliedDesktop = ""
         themeFileView.reload()
     }
 
     function applyColors(fileContent) {
-        const json = JSON.parse(fileContent)
-        for (const key in json) {
-            if (json.hasOwnProperty(key)) {
-                const camelCaseKey = key.replace(/_([a-z])/g, (g) => g[1].toUpperCase())
-                const m3Key = `m3${camelCaseKey}`
-                if (Appearance.m3colors.hasOwnProperty(m3Key)) {
-                    Appearance.m3colors[m3Key] = json[key]
-                }
-            }
-        }
-        Appearance.m3colors.darkmode = Functions.ColorUtils.isDark(Appearance.m3colors.m3background)
+        if (!fileContent || fileContent === root._lastAppliedDesktop) return
+        const mapped = root._parseToM3Map(fileContent)
+        root._applyMappedObj(Appearance.m3colors, mapped)
+        root._lastAppliedDesktop = fileContent
 
         // Mirror to lockscreen palette when not using a separate lockscreen wallpaper
         if (Config.ready && !Config.options.lock.useSeparateWallpaper) {
-            applyLockColors(fileContent)
+            root._applyMappedObj(Appearance.lockM3colors, mapped)
+            root._lastAppliedLock = fileContent
         }
     }
 
     function applyLockColors(fileContent) {
-        const json = JSON.parse(fileContent)
-        for (const key in json) {
-            if (json.hasOwnProperty(key)) {
-                const camelCaseKey = key.replace(/_([a-z])/g, (g) => g[1].toUpperCase())
-                const m3Key = `m3${camelCaseKey}`
-                if (Appearance.lockM3colors.hasOwnProperty(m3Key)) {
-                    Appearance.lockM3colors[m3Key] = json[key]
-                }
-            }
-        }
-        Appearance.lockM3colors.darkmode = Functions.ColorUtils.isDark(Appearance.lockM3colors.m3background)
-    }
-
-    Timer {
-        id: delayedFileRead
-        interval: 100
-        repeat: false
-        running: false
-        onTriggered: {
-            root.applyColors(themeFileView.text())
-        }
+        if (!fileContent || fileContent === root._lastAppliedLock) return
+        const mapped = root._parseToM3Map(fileContent)
+        root._applyMappedObj(Appearance.lockM3colors, mapped)
+        root._lastAppliedLock = fileContent
     }
 
     FileView {
@@ -77,7 +79,6 @@ Singleton {
         watchChanges: true
         onFileChanged: {
             this.reload()
-            delayedFileRead.start()
         }
         onLoadedChanged: {
             const fileContent = themeFileView.text()
@@ -87,7 +88,6 @@ Singleton {
         }
         onLoadFailed: error => {
             if (error == FileViewError.FileNotFound) {
-
                 Wallpapers.initializeMatugen()
             }
         }

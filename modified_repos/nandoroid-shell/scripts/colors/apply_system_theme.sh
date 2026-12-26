@@ -1,50 +1,59 @@
 #!/usr/bin/env bash
 
-# Advanced Matugen Integration: Apply colors to KDE, GTK, and other system-wide targets.
-# This script is called as a post-hook in matugen config.toml.
+# Advanced Matugen Integration: Apply colors to KDE, GTK, and Neovim.
+# Called as a post-hook in matugen config.toml.
 
 CONFIG_FILE="$HOME/.config/nandoroid/config.json"
 VENV_PATH="$HOME/.local/share/nandoroid/venv"
 XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 COLOR_FILE="$XDG_STATE_HOME/quickshell/user/generated/color.txt"
+COLORS_JSON="$XDG_STATE_HOME/quickshell/user/generated/colors.json"
+HASH_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/matugen/hook_hashes"
+mkdir -p "$HASH_DIR"
 
-# Extract settings from config.json using python
-get_config_val() {
-    if [[ ! -f "$CONFIG_FILE" ]]; then
-        echo "$2"
-        return
-    fi
-    python3 -c "import json, sys; print(json.load(open('$CONFIG_FILE')).get('appearance', {}).get('background', {}).get('$1', '$2'))" 2>/dev/null || echo "$2"
-}
+# Extract both settings in a single jq invocation
+MATUGEN_SCHEME="scheme-tonal-spot"
+DARK_MODE="true"
+if [[ -f "$CONFIG_FILE" ]]; then
+    IFS=$'\t' read -r _scheme _dark < <(
+        jq -r '[(.appearance.background.matugenScheme // "scheme-tonal-spot"), ((.appearance.background.darkmode // true) | tostring | ascii_downcase)] | @tsv' "$CONFIG_FILE" 2>/dev/null
+    )
+    [[ -n "$_scheme" ]] && MATUGEN_SCHEME="$_scheme"
+    [[ -n "$_dark" ]] && DARK_MODE="$_dark"
+fi
 
-MATUGEN_SCHEME=$(get_config_val "matugenScheme" "scheme-tonal-spot")
-# Convert to lowercase to handle Python's "True"/"False"
-DARK_MODE=$(get_config_val "darkmode" "true" | tr '[:upper:]' '[:lower:]')
+# 1. Update GTK Themes (only set gsettings / bounce when changed)
+desired_scheme="prefer-light"
+[[ "$DARK_MODE" == "true" ]] && desired_scheme="prefer-dark"
 
-# 1. Update GTK Themes
-current_gtk_theme=$(gsettings get org.gnome.desktop.interface gtk-theme | tr -d "'")
+current_scheme=$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'")
+if [[ "$current_scheme" != "$desired_scheme" ]]; then
+    gsettings set org.gnome.desktop.interface color-scheme "$desired_scheme"
+fi
+
+current_gtk_theme=$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null | tr -d "'")
 if [[ "$current_gtk_theme" == "adw-gtk3-dark" || "$current_gtk_theme" == "adw-gtk3" ]]; then
-    if [[ "$DARK_MODE" == "true" ]]; then
-        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
-        gsettings set org.gnome.desktop.interface gtk-theme "adw-gtk3-dark"
-        current_gtk_theme="adw-gtk3-dark"
-    else
-        gsettings set org.gnome.desktop.interface color-scheme 'prefer-light'
-        gsettings set org.gnome.desktop.interface gtk-theme "adw-gtk3"
-        current_gtk_theme="adw-gtk3"
-    fi
-else
-    # Support other themes and respect dark/light mode preference
-    if [[ "$DARK_MODE" == "true" ]]; then
-        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
-    else
-        gsettings set org.gnome.desktop.interface color-scheme 'prefer-light'
+    desired_gtk="adw-gtk3"
+    [[ "$DARK_MODE" == "true" ]] && desired_gtk="adw-gtk3-dark"
+    if [[ "$current_gtk_theme" != "$desired_gtk" ]]; then
+        gsettings set org.gnome.desktop.interface gtk-theme "$desired_gtk"
+        current_gtk_theme="$desired_gtk"
     fi
 fi
 
-# Force running GTK applications (like Helium browser) to reload the updated CSS.
-# Toggling the theme from its current value to a fallback and back triggers a D-Bus reload signal.
-if [[ -n "$current_gtk_theme" ]]; then
+# Hash combined GTK CSS + dark mode; bounce theme only if content actually changed
+gtk_hash=$(
+    {
+        [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && sha256sum "$HOME/.config/gtk-3.0/gtk.css"
+        [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && sha256sum "$HOME/.config/gtk-4.0/gtk.css"
+        printf '%s\n' "$DARK_MODE"
+    } | sha256sum | awk '{print $1}'
+)
+gtk_state_file="$HASH_DIR/gtk_state.sha"
+old_gtk_hash=""
+[[ -f "$gtk_state_file" ]] && read -r old_gtk_hash < "$gtk_state_file"
+
+if [[ -n "$current_gtk_theme" && "$gtk_hash" != "$old_gtk_hash" ]]; then
     if [[ "$current_gtk_theme" == "Default" ]]; then
         fallback_theme="Adwaita"
     else
@@ -53,15 +62,16 @@ if [[ -n "$current_gtk_theme" ]]; then
     gsettings set org.gnome.desktop.interface gtk-theme "$fallback_theme"
     sleep 0.2
     gsettings set org.gnome.desktop.interface gtk-theme "$current_gtk_theme"
+    printf '%s\n' "$gtk_hash" > "${gtk_state_file}.tmp.$$" && mv -f "${gtk_state_file}.tmp.$$" "$gtk_state_file"
 fi
 
-# 2. Update KDE
+# 2. Update KDE (only restart when color/mode/scheme changed)
 if [[ -d "$VENV_PATH" && -f "$COLOR_FILE" ]]; then
     COLOR=$(tr -d '\n' < "$COLOR_FILE")
-    
+
     # Force ignore external virtualenv variable to avoid conflicts
     unset ILLOGICAL_IMPULSE_VIRTUAL_ENV
-    
+
     case "$MATUGEN_SCHEME" in
         scheme-content) sv_num=0 ;;
         scheme-expressive) sv_num=1 ;;
@@ -78,10 +88,27 @@ if [[ -d "$VENV_PATH" && -f "$COLOR_FILE" ]]; then
     MODE_FLAG="-l"
     [[ "$DARK_MODE" == "true" ]] && MODE_FLAG="-d"
 
-    # Immediately kill any previous instance and run in background
-    pkill -f "kde-material-you-colors"
-    "$VENV_PATH/bin/kde-material-you-colors" "$MODE_FLAG" --color "$COLOR" -sv "$sv_num" >/dev/null 2>&1 &
+    kde_state="${COLOR}|${MODE_FLAG}|${sv_num}"
+    kde_state_file="$HASH_DIR/kde_state.sha"
+    old_kde_state=""
+    [[ -f "$kde_state_file" ]] && read -r old_kde_state < "$kde_state_file"
+
+    if [[ "$kde_state" != "$old_kde_state" ]]; then
+        pkill -f "kde-material-you-colors" || true
+        "$VENV_PATH/bin/kde-material-you-colors" "$MODE_FLAG" --color "$COLOR" -sv "$sv_num" >/dev/null 2>&1 &
+        printf '%s\n' "$kde_state" > "${kde_state_file}.tmp.$$" && mv -f "${kde_state_file}.tmp.$$" "$kde_state_file"
+    fi
 fi
 
-# 3. Reload Neovim colors
-pkill -USR1 nvim || true
+# 3. Reload Neovim colors (only when colors.json changed and nvim is running)
+if [[ -f "$COLORS_JSON" ]]; then
+    nvim_hash=$(sha256sum "$COLORS_JSON" | awk '{print $1}')
+    nvim_state_file="$HASH_DIR/nvim_state.sha"
+    old_nvim_hash=""
+    [[ -f "$nvim_state_file" ]] && read -r old_nvim_hash < "$nvim_state_file"
+
+    if [[ "$nvim_hash" != "$old_nvim_hash" ]]; then
+        pgrep -x nvim >/dev/null && pkill -USR1 nvim || true
+        printf '%s\n' "$nvim_hash" > "${nvim_state_file}.tmp.$$" && mv -f "${nvim_state_file}.tmp.$$" "$nvim_state_file"
+    fi
+fi

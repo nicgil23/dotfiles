@@ -5,12 +5,12 @@
 [templates.m3colors]
 input_path = '~/.config/matugen/templates/colors.json'
 output_path = '~/.local/state/quickshell/user/generated/colors.json'
-post_hook = '~/.config/quickshell/nandoroid/scripts/colors/apply_system_theme.sh'
+post_hook = '~/dotfiles/modified_repos/nandoroid-shell/scripts/colors/apply_system_theme.sh'
 
 [templates.hyprland]
 input_path = '~/.config/matugen/templates/hyprland/colors.conf'
 output_path = '~/.config/hypr/themes/colors.conf'
-post_hook = 'hyprctl reload'
+post_hook = '~/dotfiles/modified_repos/nandoroid-shell/scripts/colors/matugen_hook_guard.sh hyprland ~/.config/hypr/themes/colors.conf -- hyprctl reload'
 
 [templates.hyprlock]
 input_path = '~/.config/matugen/templates/hyprland/hyprlock-colors.conf'
@@ -23,7 +23,7 @@ output_path = '~/.config/fuzzel/fuzzel_theme.ini'
 [templates.kitty]
 input_path = '~/.config/matugen/templates/kitty_theme.conf'
 output_path = '~/.config/kitty/current-theme.conf'
-post_hook = 'pkill -USR1 kitty'
+post_hook = '~/dotfiles/modified_repos/nandoroid-shell/scripts/colors/matugen_hook_guard.sh kitty ~/.config/kitty/current-theme.conf -- sh -c "pgrep -x kitty >/dev/null && pkill -USR1 kitty || true"'
 
 [templates.gtk3]
 input_path = '~/.config/matugen/templates/gtk-3.0/gtk.css'
@@ -40,27 +40,17 @@ output_path = '~/.local/state/quickshell/user/generated/color.txt'
 [templates.wallpaper]
 input_path = '~/.config/matugen/templates/wallpaper.txt'
 output_path = '~/.local/state/quickshell/user/generated/wallpaper/path.txt'
-post_hook = "sh -c '~/.config/hypr/scripts/generate_silhouette.sh \"$(cat ~/.local/state/quickshell/user/generated/wallpaper/path.txt)\" &'"
+post_hook = "sh -c 'p=$(cat ~/.local/state/quickshell/user/generated/wallpaper/path.txt 2>/dev/null); [ -f \"$p\" ] && ~/.config/hypr/scripts/generate_silhouette.sh \"$p\" &'"
 
 [templates.discord]
 input_path = "~/.config/matugen/templates/midnight.theme.css"
 output_path = "~/.config/vesktop/themes/midnight.theme.css"
-
-[templates.discord_flatpak]
-input_path = "~/.config/matugen/templates/midnight.theme.css"
-output_path = "~/.var/app/dev.vencord.Vesktop/config/vesktop/themes/midnight.theme.css"
-
-[templates.discord_quickcss]
-input_path = "~/.config/matugen/templates/quickcss.css"
-output_path = "~/.var/app/dev.vencord.Vesktop/config/vesktop/settings/quickCss.css"
+post_hook = "sh -c 'src=\"$HOME/.config/vesktop/themes/midnight.theme.css\"; [ -d \"$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/themes\" ] && cp -f \"$src\" \"$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/themes/midnight.theme.css\"; [ -d \"$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/settings\" ] && cp -f \"$src\" \"$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/settings/quickCss.css\" || true'"
 
 [templates.vscode]
 input_path = "~/.config/matugen/templates/hyprlunavsc.json"
 output_path = "~/.vscode/extensions/hyprluna.hyprluna-theme-1.0.2/themes/hyprluna.json"
-
-[templates.antigravity]
-input_path = "~/.config/matugen/templates/hyprlunavsc.json"
-output_path = "~/.antigravity/extensions/hyprluna.hyprluna-theme-1.0.2/themes/hyprluna.json"
+post_hook = "sh -c '[ -d \"$HOME/.antigravity/extensions/hyprluna.hyprluna-theme-1.0.2/themes\" ] && cp -f \"$HOME/.vscode/extensions/hyprluna.hyprluna-theme-1.0.2/themes/hyprluna.json\" \"$HOME/.antigravity/extensions/hyprluna.hyprluna-theme-1.0.2/themes/hyprluna.json\" || true'"
 
 [templates.zeditor]
 input_path = "~/.config/matugen/templates/zed_theme.json"
@@ -69,12 +59,12 @@ output_path = "~/.local/share/zed/extensions/installed/material-dark/themes/zed_
 [templates.spicetify]
 input_path = "~/.config/matugen/templates/spicetify-color.ini"
 output_path = "~/.config/spicetify/Themes/text/color.ini"
-post_hook = "~/.spicetify/spicetify refresh -s && hyprctl dispatch sendshortcut CTRL, R, class:Spotify"
+post_hook = '~/dotfiles/modified_repos/nandoroid-shell/scripts/colors/matugen_hook_guard.sh spicetify ~/.config/spicetify/Themes/text/color.ini -- sh -c "~/.spicetify/spicetify refresh -s && (pgrep -x spotify >/dev/null && hyprctl dispatch sendshortcut CTRL, R, class:Spotify || true)"'
 
 [templates.cava]
 input_path = '~/.config/matugen/templates/cava_color.ini'
 output_path = '~/.config/cava/config'
-post_hook = "pkill -USR1 cava"
+post_hook = '~/dotfiles/modified_repos/nandoroid-shell/scripts/colors/matugen_hook_guard.sh cava ~/.config/cava/config -- sh -c "pgrep -x cava >/dev/null && pkill -USR1 cava || true"'
 
 [templates.btop]
 input_path = '~/.config/matugen/templates/btop.theme'
@@ -83,11 +73,6 @@ output_path = '~/.config/btop/themes/matugen.theme'
 # [templates.obsidian]
 # input_path = '~/.config/matugen/templates/obsidian_matugen.css'
 # output_path = '~/Documents/Obsidian-Vault/.obsidian/snippets/matugen.css' # Example: path to your obsidian vault snippet
-
-[templates.terminal]
-input_path = '~/.config/matugen/templates/terminal/sequences.txt'
-output_path = '~/.local/state/quickshell/user/generated/terminal/sequences.txt'
-post_hook = "~/.config/quickshell/nandoroid/scripts/colors/apply_terminal_colors.sh"
 
 [templates.tauon]
 input_path = '~/.config/matugen/templates/tauon.ttheme'
