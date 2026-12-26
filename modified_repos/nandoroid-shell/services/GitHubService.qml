@@ -1,0 +1,173 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "../core"
+
+/**
+ * GitHubService.qml
+ * Shared singleton for GitHub profile, repos, and contribution heatmap.
+ * Deduplicates requests across monitors and caches results to disk for 30m.
+ */
+Singleton {
+    id: root
+
+    readonly property string username: (Config.ready && Config.options.github) ? (Config.options.github.githubUsername || "") : ""
+    readonly property string token: (Config.ready && Config.options.github) ? (Config.options.github.githubToken || "") : ""
+    readonly property string _cachePath: Directories.genericCache + "/nandoroid/github_cache.json"
+    readonly property real _cacheTtlMs: 30 * 60 * 1000
+
+    property var profile: null
+    property var contribWeeks: []
+    property int totalContribs: 0
+    property var repos: []
+    property bool loading: false
+    property string errorMsg: ""
+
+    property double _fetchedAt: 0
+    property string _cachedUser: ""
+    property int _pendingCount: 0
+    property bool _cacheLoaded: false
+
+    function _saveCache() {
+        if (!root.username || !root.profile) return;
+        const payload = JSON.stringify({
+            username: root.username,
+            fetchedAt: root._fetchedAt,
+            profile: root.profile,
+            repos: root.repos,
+            totalContribs: root.totalContribs,
+            contribWeeks: root.contribWeeks
+        });
+        Quickshell.execDetached([
+            "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+            "sh", payload, root._cachePath
+        ]);
+    }
+
+    function _markDone() {
+        root._pendingCount = Math.max(0, root._pendingCount - 1);
+        if (root._pendingCount === 0) {
+            root.loading = false;
+            if (root.profile) {
+                root._fetchedAt = Date.now();
+                root._cachedUser = root.username;
+                root._saveCache();
+            }
+        }
+    }
+
+    function fetch(force = false) {
+        if (!root.username) return;
+        if (root.loading) return;
+
+        if (!force && root.profile !== null && root._cachedUser === root.username) {
+            const age = Date.now() - root._fetchedAt;
+            if (age >= 0 && age < root._cacheTtlMs) {
+                return;
+            }
+        }
+
+        root.loading = true;
+        root.errorMsg = "";
+        root._pendingCount = 3;
+
+        profileProc.running = false;
+        reposProc.running = false;
+        contribProc.running = false;
+        profileProc.running = true;
+        reposProc.running = true;
+        contribProc.running = true;
+    }
+
+    onUsernameChanged: {
+        if (root.username && root._cachedUser !== root.username) {
+            root.profile = null;
+            root.repos = [];
+            root.contribWeeks = [];
+            root.totalContribs = 0;
+            root._fetchedAt = 0;
+        }
+    }
+
+    FileView {
+        id: cacheFile
+        path: "file://" + root._cachePath
+        onLoaded: {
+            root._cacheLoaded = true;
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && parsed.username && parsed.username === root.username && parsed.profile) {
+                    root._cachedUser = parsed.username;
+                    root._fetchedAt = Number(parsed.fetchedAt) || 0;
+                    root.profile = parsed.profile;
+                    root.repos = Array.isArray(parsed.repos) ? parsed.repos : [];
+                    root.totalContribs = Number(parsed.totalContribs) || 0;
+                    root.contribWeeks = Array.isArray(parsed.contribWeeks) ? parsed.contribWeeks : [];
+                }
+            } catch (e) {}
+        }
+        onLoadFailed: () => {
+            root._cacheLoaded = true;
+        }
+    }
+
+    Process {
+        id: profileProc
+        command: root.token !== ""
+            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "https://api.github.com/users/" + root.username]
+            : ["curl", "-sf", "https://api.github.com/users/" + root.username]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text);
+                    if (data.login) root.profile = data;
+                    else root.errorMsg = data.message || "User not found";
+                } catch (e) {
+                    if (!root.profile) root.errorMsg = "Parse error";
+                }
+            }
+        }
+        onExited: (code) => {
+            if (code !== 0 && !root.profile) root.errorMsg = "Request failed";
+            root._markDone();
+        }
+    }
+
+    Process {
+        id: reposProc
+        command: root.token !== ""
+            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=6"]
+            : ["curl", "-sf", "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=6"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text);
+                    if (Array.isArray(data)) root.repos = data;
+                } catch (e) {}
+            }
+        }
+        onExited: () => root._markDone()
+    }
+
+    Process {
+        id: contribProc
+        command: root.token !== ""
+            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "-X", "POST", "-d", JSON.stringify({ query: `query { user(login: "${root.username}") { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { contributionCount color } } } } } }` }), "https://api.github.com/graphql"]
+            : ["true"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    if (this.text.trim() === "") return;
+                    const data = JSON.parse(this.text);
+                    const cal = data.data.user.contributionsCollection.contributionCalendar;
+                    root.totalContribs = cal.totalContributions;
+                    root.contribWeeks = cal.weeks;
+                } catch (e) {}
+            }
+        }
+        onExited: () => root._markDone()
+    }
+}

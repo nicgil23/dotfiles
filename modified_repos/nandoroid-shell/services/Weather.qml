@@ -44,6 +44,14 @@ Singleton {
 
     readonly property string cacheDir: cleanPath(Directories.home) + "/.cache/nandoroid"
     readonly property string cachePath: cacheDir + "/weather.json"
+    readonly property string geoCachePath: cacheDir + "/weather_geo.json"
+    readonly property real geoManualTtlMs: 7 * 24 * 60 * 60 * 1000
+    readonly property real geoIpTtlMs: 6 * 60 * 60 * 1000
+
+    property var _geoCache: ({ manual: {}, ip: null })
+    property var _lastRawPayload: null
+    property string _lastPayloadUnit: "C"
+    property string _pendingGeoKey: ""
 
     // --- Config Helpers ---
     readonly property string unit: (Config.ready && Config.options.weather) ? (Config.options.weather.unit || "C") : "C"
@@ -59,10 +67,16 @@ Singleton {
 
     property double nextUpdateTime: 0
 
-    onUnitChanged: root.fetch(true)
-    onProviderChanged: root.fetch(true)
-    onAutoLocationChanged: root.fetch(true)
-    onManualLocationChanged: root.fetch(true)
+    onUnitChanged: {
+        if (root._lastRawPayload !== null) {
+            root._reapplyUnitFromCache();
+        } else {
+            root.fetch(true, true);
+        }
+    }
+    onProviderChanged: root.fetch(true, true)
+    onAutoLocationChanged: root.fetch(true, true)
+    onManualLocationChanged: root.fetch(true, true)
     onServiceEnabledChanged: {
         if (root.serviceEnabled)
             root.fetch(true)
@@ -75,38 +89,42 @@ Singleton {
         root.scheduleNext();
     }
 
-    // --- Cache Loading ---
-    Process {
-        id: readCacheProc
-        command: ["sh", "-c", 'mkdir -p "$1" && [ -f "$2" ] && cat "$2" || exit 0', "sh", root.cacheDir, root.cachePath]
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const trimmed = this.text.trim();
-                Qt.callLater(() => {
-                    try {
-                        if (trimmed !== "" && trimmed.indexOf("{") === 0) {
-                            const data = JSON.parse(trimmed);
-                            processWeatherData(data);
-                        }
-                    } catch (e) {}
-                });
-            }
+    function _saveGeoCache() {
+        const payload = JSON.stringify(root._geoCache);
+        Quickshell.execDetached([
+            "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+            "sh", payload, root.geoCachePath
+        ]);
+    }
+
+    FileView {
+        id: geoCacheFile
+        path: "file://" + root.geoCachePath
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && typeof parsed === "object") {
+                    root._geoCache = {
+                        manual: (parsed.manual && typeof parsed.manual === "object") ? parsed.manual : {},
+                        ip: parsed.ip || null
+                    };
+                }
+            } catch (e) {}
         }
     }
 
     // --- Fetch Logic ---
-    function fetch(silent = false) {
+    function fetch(silent = false, force = false) {
         if (Config.ready && Config.options.weather && !Config.options.weather.enable) {
             return;
         }
 
-        if (loading && !silent) {
+        if (loading && !silent && !force) {
             return;
         }
 
         // Prevent redundant fetching if data is fresh (less than 5 mins old)
-        if (silent && lastUpdateTime !== null) {
+        if (!force && silent && lastUpdateTime !== null) {
             const diff = (new Date().getTime() - lastUpdateTime.getTime()) / 60000;
             if (diff < 5) return; 
         }
@@ -133,9 +151,22 @@ Singleton {
         root.status = "Finding location...";
         
         if (root.autoLocation || root.manualLocation.trim() === "") {
+            const ipEntry = root._geoCache.ip;
+            if (ipEntry && ipEntry.lat && ipEntry.lon && (Date.now() - (Number(ipEntry.ts) || 0)) < root.geoIpTtlMs) {
+                root.fetchOpenMeteo(String(ipEntry.lat), String(ipEntry.lon), String(ipEntry.displayName || "Local"));
+                return;
+            }
             ipLocProc.running = false;
             ipLocProc.running = true;
         } else {
+            const cleanKey = root.manualLocation.split(',')[0].replace(/Regency/g, '').trim().toLowerCase();
+            const manualMap = root._geoCache.manual || {};
+            const entry = manualMap[cleanKey];
+            if (entry && entry.lat && entry.lon && (Date.now() - (Number(entry.ts) || 0)) < root.geoManualTtlMs) {
+                root.fetchOpenMeteo(String(entry.lat), String(entry.lon), String(entry.displayName || root.manualLocation));
+                return;
+            }
+            root._pendingGeoKey = cleanKey;
             geocodingProc.running = false;
             geocodingProc.running = true;
         }
@@ -173,21 +204,11 @@ Singleton {
     }
 
     Component.onCompleted: {
-        try {
-            const cacheData = cacheFileWriter.text;
-            if (cacheData && cacheData.trim() !== "" && cacheData.indexOf("{") === 0) {
-                const data = JSON.parse(cacheData);
-                root.processWeatherData(data);
-            }
-        } catch (e) {
-            readCacheProc.running = true;
-        }
         startupFetchTimer.start();
         root.scheduleNext();
     }
 
     Component.onDestruction: {
-        readCacheProc.terminate();
         weatherProc.terminate();
         ipLocProc.terminate();
         geocodingProc.terminate();
@@ -244,7 +265,16 @@ Singleton {
 
     FileView {
         id: cacheFileWriter
-        path: root.cachePath
+        path: "file://" + root.cachePath
+        onLoaded: {
+            try {
+                const trimmed = text().trim();
+                if (trimmed !== "" && trimmed.indexOf("{") === 0) {
+                    const data = JSON.parse(trimmed);
+                    root.processWeatherData(data, true);
+                }
+            } catch (e) {}
+        }
     }
 
     Process {
@@ -258,6 +288,13 @@ Singleton {
                         if (!results) throw "Empty response";
                         const data = JSON.parse(results);
                         if (data.status === "success") {
+                            root._geoCache.ip = {
+                                lat: data.lat.toString(),
+                                lon: data.lon.toString(),
+                                displayName: data.city,
+                                ts: Date.now()
+                            };
+                            root._saveGeoCache();
                             root.fetchOpenMeteo(data.lat.toString(), data.lon.toString(), data.city);
                         } else {
                             throw data.message || "Unknown error";
@@ -275,7 +312,7 @@ Singleton {
         id: geocodingProc
         command: {
             let cleanLoc = root.manualLocation.split(',')[0].replace(/Regency/g, '').trim();
-            const url = "https://geocoding-api.open-meteo.com/v1/search?name=" + cleanLoc + "&count=1&language=en&format=json";
+            const url = "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(cleanLoc) + "&count=1&language=en&format=json";
             return ["curl", "-sfL", "-m", "15", url];
         }
         stdout: StdioCollector {
@@ -287,6 +324,16 @@ Singleton {
                         if (data && data.results && data.results.length > 0) {
                             const res = data.results[0];
                             const displayName = res.admin1 ? (res.name + ", " + res.admin1) : res.name;
+                            if (root._pendingGeoKey !== "") {
+                                if (!root._geoCache.manual) root._geoCache.manual = {};
+                                root._geoCache.manual[root._pendingGeoKey] = {
+                                    lat: res.latitude.toString(),
+                                    lon: res.longitude.toString(),
+                                    displayName: displayName,
+                                    ts: Date.now()
+                                };
+                                root._saveGeoCache();
+                            }
                             root.fetchOpenMeteo(res.latitude.toString(), res.longitude.toString(), displayName);
                         } else {
                             ipLocProc.running = false;
@@ -317,7 +364,7 @@ Singleton {
             const tempUnit = root.unit === "F" ? "&temperature_unit=fahrenheit" : "";
             const windUnit = root.unit === "F" ? "&wind_speed_unit=mph" : "&wind_speed_unit=kmh";
             const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}${tempUnit}${windUnit}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto`;
-            return ["sh", "-c", 'mkdir -p "$1" && curl -sfL -m 15 "$2" > "$3.tmp" && jq -e . "$3.tmp" >/dev/null 2>&1 && mv "$3.tmp" "$3" && cat "$3"', "sh", root.cacheDir, url, root.cachePath];
+            return ["curl", "-sfL", "-m", "15", url];
         }
         
         onExited: (exitCode) => {
@@ -350,26 +397,76 @@ Singleton {
         }
     }
 
-    function processWeatherData(data) {
+    function _convertTemp(val, fromUnit, toUnit) {
+        const n = Number(val);
+        if (isNaN(n) || fromUnit === toUnit) return Math.round(n);
+        return Math.round(toUnit === "F" ? (n * 9 / 5 + 32) : ((n - 32) * 5 / 9));
+    }
+
+    function _convertWind(val, fromUnit, toUnit) {
+        const n = Number(val);
+        if (isNaN(n) || fromUnit === toUnit) return Math.round(n);
+        return Math.round(toUnit === "F" ? (n * 0.621371) : (n / 0.621371));
+    }
+
+    function _reapplyUnitFromCache() {
+        const actualData = root._lastRawPayload;
+        if (!actualData) return;
+        if (actualData.current_condition) {
+            processWttrInData(actualData);
+        } else if (actualData.current) {
+            processOpenMeteoData(actualData, root._lastPayloadUnit);
+        }
+    }
+
+    function processWeatherData(data, fromCache = false) {
         if (!data) return;
-        
+
         let actualData = data;
-        if (data.data && !data.current_condition && !data.current) {
+        let fetchedAt = Date.now();
+        let payloadUnit = root.unit;
+
+        // Support wrapped cache schema { fetchedAt, provider, fetchedUnit, location, payload }
+        if (data.payload && typeof data.payload === "object") {
+            actualData = data.payload;
+            fetchedAt = Number(data.fetchedAt) || 0;
+            payloadUnit = data.fetchedUnit || root.unit;
+            if (fromCache && data.location) root.location = String(data.location);
+        } else if (data.data && !data.current_condition && !data.current) {
             actualData = data.data;
+            if (fromCache) fetchedAt = 0;
+        } else if (fromCache) {
+            fetchedAt = 0; // Legacy cache without timestamp: do not block fresh fetch
         }
 
-        try {
-            cacheFileWriter.setText(JSON.stringify(data));
-        } catch(e) {}
+        root._lastRawPayload = actualData;
+        root._lastPayloadUnit = payloadUnit;
 
-        root.nextUpdateTime = Date.now() + (root.updateInterval * 60000);
-        root.lastUpdateTime = new Date();
-        root.scheduleNext();
+        if (!fromCache) {
+            const wrapped = JSON.stringify({
+                fetchedAt: fetchedAt,
+                provider: root.provider,
+                fetchedUnit: payloadUnit,
+                location: root.location,
+                payload: actualData
+            });
+            Quickshell.execDetached([
+                "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+                "sh", wrapped, root.cachePath
+            ]);
+            root.lastUpdateTime = new Date(fetchedAt);
+            root.nextUpdateTime = fetchedAt + (root.updateInterval * 60000);
+            root.scheduleNext();
+        } else if (fetchedAt > 0) {
+            root.lastUpdateTime = new Date(fetchedAt);
+            root.nextUpdateTime = fetchedAt + (root.updateInterval * 60000);
+            root.scheduleNext();
+        }
 
         if (actualData.current_condition) {
             processWttrInData(actualData);
         } else if (actualData.current) {
-            processOpenMeteoData(actualData);
+            processOpenMeteoData(actualData, payloadUnit);
         }
     }
 
@@ -427,23 +524,23 @@ Singleton {
         root.daily = dailyList;
     }
 
-    function processOpenMeteoData(data) {
+    function processOpenMeteoData(data, payloadUnit = root.unit) {
         const cur = data.current;
         const daily = data.daily;
         const hourly = data.hourly;
 
         root.current = {
-            temp: Math.round(cur.temperature_2m).toString(),
-            feelsLike: Math.round(cur.apparent_temperature).toString(),
+            temp: root._convertTemp(cur.temperature_2m, payloadUnit, root.unit).toString(),
+            feelsLike: root._convertTemp(cur.apparent_temperature, payloadUnit, root.unit).toString(),
             condition: wmoToDesc(cur.weather_code),
             icon: mapWeatherIcon(wmoToWwo(cur.weather_code), cur.is_day === 1),
             humidity: Math.round(cur.relative_humidity_2m).toString(),
-            windSpeed: Math.round(cur.wind_speed_10m).toString()
+            windSpeed: root._convertWind(cur.wind_speed_10m, payloadUnit, root.unit).toString()
         }
 
         if (daily && daily.temperature_2m_max && daily.temperature_2m_max.length > 0) {
-            root.todayHigh = Math.round(daily.temperature_2m_max[0]).toString();
-            root.todayLow = Math.round(daily.temperature_2m_min[0]).toString();
+            root.todayHigh = root._convertTemp(daily.temperature_2m_max[0], payloadUnit, root.unit).toString();
+            root.todayLow = root._convertTemp(daily.temperature_2m_min[0], payloadUnit, root.unit).toString();
         }
 
         let hourlyList = [];
@@ -456,7 +553,7 @@ Singleton {
                 if (!hourly.time[i]) break;
                 hourlyList.push({
                     time: formatHour(((new Date(hourly.time[i]).getHours()) * 100).toString()),
-                    temp: Math.round(hourly.temperature_2m[i]).toString(),
+                    temp: root._convertTemp(hourly.temperature_2m[i], payloadUnit, root.unit).toString(),
                     icon: mapWeatherIcon(wmoToWwo(hourly.weather_code[i]), i >= startIdx && i <= startIdx + 12 ? cur.is_day === 1 : true),
                     condition: wmoToDesc(hourly.weather_code[i])
                 });
@@ -469,8 +566,8 @@ Singleton {
             for (let i = 0; i < Math.min(daily.time.length, 3); i++) {
                 dailyList.push({
                     date: i === 0 ? "Today" : formatDate(daily.time[i]),
-                    maxTemp: Math.round(daily.temperature_2m_max[i]).toString(),
-                    minTemp: Math.round(daily.temperature_2m_min[i]).toString(),
+                    maxTemp: root._convertTemp(daily.temperature_2m_max[i], payloadUnit, root.unit).toString(),
+                    minTemp: root._convertTemp(daily.temperature_2m_min[i], payloadUnit, root.unit).toString(),
                     icon: mapWeatherIcon(wmoToWwo(daily.weather_code[i]), true)
                 });
             }
@@ -536,7 +633,7 @@ Singleton {
         if ([176, 263, 266, 293, 296].includes(c)) return isDay ? "rain_with_sunny_light" : "rain_with_cloudy_light";
         if ([299, 302, 305, 308, 353, 356, 359].includes(c)) return "heavy_rain";
         if ([311, 314].includes(c)) return "mixed_rain_hail_sleet";
-        if ([179, 323, 326, 368].includes(c)) return isDay ? snow_with_sunny_light : "snow_with_cloudy_light";
+        if ([179, 323, 326, 368].includes(c)) return isDay ? "snow_with_sunny_light" : "snow_with_cloudy_light";
         if ([227, 230, 329, 332, 335, 338, 371].includes(c)) return "heavy_snow";
         if ([317, 320, 362, 365].includes(c)) return "mixed_rain_snow";
         if ([200, 386, 389, 392, 395].includes(c)) return "strong_thunderstorms";

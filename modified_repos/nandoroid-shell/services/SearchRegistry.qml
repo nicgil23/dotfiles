@@ -5,8 +5,8 @@ pragma Singleton
  * ║                                               ║
  * ║ IMPORTANT: When adding new settings pages or  ║
  * ║ sub-components, you MUST register the .qml    ║
- * ║ file path in the startIndexing() function     ║
- * ║ below to make it searchable.                  ║
+ * ║ file path in the settingsFiles list below     ║
+ * ║ to make it searchable.                        ║
  * ║                                               ║
  * ╚═══════════════════════════════════════════════╝
  */
@@ -22,68 +22,102 @@ Item {
 
     property string currentSearch: ""
     property var sections: []
+    property var _buildSections: []
     property bool isIndexing: pageFile.currentIndex < pageFile.files.length && pageFile.files.length > 0
 
-    function startIndexing() {
-        sections = []
-        pageFile.startIndex([
-            { file: "panels/Settings/pages/Network/NetworkSettings.qml", pageIndex: 0 },
-            { file: "panels/Settings/pages/Network/NetworkMainView.qml", pageIndex: 0 },
-            { file: "panels/Settings/pages/Network/NetworkSavedView.qml", pageIndex: 0 },
-            { file: "panels/Settings/pages/Network/NetworkWiredView.qml", pageIndex: 0 },
-            { file: "panels/Settings/pages/Bluetooth/BluetoothSettings.qml", pageIndex: 1 },
-            { file: "panels/Settings/pages/Audio/AudioSettings.qml", pageIndex: 2 },
-            { file: "panels/Settings/pages/Display/DisplaySettings.qml", pageIndex: 3 },
-            { file: "panels/Settings/pages/Display/DisplayEyeCare.qml", pageIndex: 3 },
-            { file: "panels/Settings/pages/WallpaperStyle/WallpaperStyleSettings.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsThemeColor.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsLauncher.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsOverview.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsOverview.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsLockscreen.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsOverlay.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsStatusBar.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsDock.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsScreenDecor.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsTypography.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperCycle.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsLauncherIcons.qml", pageIndex: 4 },
-            { file: "panels/Settings/pages/WallpaperStyle/WsCava.qml", pageIndex: 4 },
-            // Widgets Page components (pageIndex: 5)
-            { file: "panels/Settings/pages/Widgets/WidgetsSettings.qml", pageIndex: 5 },
-            { file: "panels/Settings/pages/Widgets/WsAtAGlance.qml", pageIndex: 5 },
-            { file: "panels/Settings/pages/Widgets/WsCurrency.qml", pageIndex: 5 },
-            // System Page components (pageIndex: 6)
-            { file: "panels/Settings/pages/System/SystemSettings.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysDateTime.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysLanguage.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysScreenshot.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysPerformance.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysPower.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysDisk.qml", pageIndex: 6 },
-            { file: "panels/Settings/pages/System/SysSystemInterface.qml", pageIndex: 6 },
-            // Services Page components (pageIndex: 7)
-            { file: "panels/Settings/pages/Services/ServicesSettings.qml", pageIndex: 7 },
-            { file: "panels/Settings/pages/Services/ServicesWeather.qml", pageIndex: 7 },
-            { file: "panels/Settings/pages/Services/ServicesSearch.qml", pageIndex: 7 },
-            { file: "panels/Settings/pages/Services/ServicesNetwork.qml", pageIndex: 7 },
-            { file: "panels/Settings/pages/Services/ServicesMedia.qml", pageIndex: 7 },
-            { file: "panels/Settings/pages/Services/ServicesGitHub.qml", pageIndex: 7 },
-            // Profile Page components (pageIndex: 8)
-            { file: "panels/Settings/pages/Profile/ProfileSettings.qml", pageIndex: 8 },
-            { file: "panels/Settings/pages/Profile/PrAvatar.qml", pageIndex: 8 },
-            { file: "panels/Settings/pages/Profile/PrIdentity.qml", pageIndex: 8 },
-            { file: "panels/Settings/pages/Profile/PrPresets.qml", pageIndex: 8 },
-            // About Page components (pageIndex: 9)
-            { file: "panels/Settings/pages/About/AboutSettings.qml", pageIndex: 9 },
-            { file: "panels/Settings/pages/About/AboutCredits.qml", pageIndex: 9 },
-            { file: "panels/Settings/pages/About/AboutDependency.qml", pageIndex: 9 },
-            { file: "panels/Settings/pages/About/AboutUpdate.qml", pageIndex: 9 },
-            { file: "panels/Settings/pages/About/AboutMainView.qml", pageIndex: 9 }
-        ])
+    readonly property int _indexVersion: 2
+    readonly property string _indexCachePath: Directories.genericCache + "/nandoroid/search_index.json"
+
+    readonly property var settingsFiles: [
+        { file: "panels/Settings/pages/Network/NetworkSettings.qml", pageIndex: 0 },
+        { file: "panels/Settings/pages/Network/NetworkMainView.qml", pageIndex: 0 },
+        { file: "panels/Settings/pages/Network/NetworkSavedView.qml", pageIndex: 0 },
+        { file: "panels/Settings/pages/Network/NetworkWiredView.qml", pageIndex: 0 },
+        { file: "panels/Settings/pages/Bluetooth/BluetoothSettings.qml", pageIndex: 1 },
+        { file: "panels/Settings/pages/Audio/AudioSettings.qml", pageIndex: 2 },
+        { file: "panels/Settings/pages/Display/DisplaySettings.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/Display/DisplayEyeCare.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/WallpaperStyle/WallpaperStyleSettings.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsThemeColor.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsLauncher.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsOverview.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsLockscreen.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsOverlay.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsStatusBar.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsDock.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsScreenDecor.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsTypography.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperCycle.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsLauncherIcons.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsCava.qml", pageIndex: 4 },
+        // Widgets Page components (pageIndex: 5)
+        { file: "panels/Settings/pages/Widgets/WidgetsSettings.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsAtAGlance.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsCurrency.qml", pageIndex: 5 },
+        // System Page components (pageIndex: 6)
+        { file: "panels/Settings/pages/System/SystemSettings.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysDateTime.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysLanguage.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysScreenshot.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysPerformance.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysPower.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysDisk.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysSystemInterface.qml", pageIndex: 6 },
+        // Services Page components (pageIndex: 7)
+        { file: "panels/Settings/pages/Services/ServicesSettings.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesWeather.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesSearch.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesNetwork.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesMedia.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesGitHub.qml", pageIndex: 7 },
+        // Profile Page components (pageIndex: 8)
+        { file: "panels/Settings/pages/Profile/ProfileSettings.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/Profile/PrAvatar.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/Profile/PrIdentity.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/Profile/PrPresets.qml", pageIndex: 8 },
+        // About Page components (pageIndex: 9)
+        { file: "panels/Settings/pages/About/AboutSettings.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/About/AboutCredits.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/About/AboutDependency.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/About/AboutUpdate.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/About/AboutMainView.qml", pageIndex: 9 }
+    ]
+
+    function ensureIndexed() {
+        if (root.sections.length === 0 && !root.isIndexing) {
+            root.startIndexing();
+        }
     }
 
-    Component.onCompleted: startIndexing()
+    function startIndexing() {
+        _buildSections = [];
+        pageFile.startIndex(root.settingsFiles);
+    }
+
+    function _saveIndexCache(builtSections) {
+        const payload = JSON.stringify({
+            version: root._indexVersion,
+            fileCount: root.settingsFiles.length,
+            sections: builtSections
+        });
+        Quickshell.execDetached([
+            "sh", "-c", 'mkdir -p "$(dirname "$2")" && printf "%s" "$1" > "$2.tmp" && mv -f "$2.tmp" "$2"',
+            "sh", payload, root._indexCachePath
+        ]);
+    }
+
+    FileView {
+        id: indexCacheFile
+        path: "file://" + root._indexCachePath
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && parsed.version === root._indexVersion && parsed.fileCount === root.settingsFiles.length && Array.isArray(parsed.sections)) {
+                    root.sections = parsed.sections;
+                }
+            } catch (e) {}
+        }
+    }
 
     FileView {
         id: pageFile
@@ -91,15 +125,26 @@ Item {
         property int currentIndex: 0
 
         function startIndex(filesArray) {
-            files = filesArray
-            currentIndex = 0
-            loadNext()
+            files = filesArray;
+            currentIndex = 0;
+            loadNext();
+        }
+
+        function _advance() {
+            currentIndex++;
+            if (currentIndex < files.length) {
+                Qt.callLater(() => loadNext());
+            } else {
+                // Single assignment (avoids O(N^2) array copying during indexing)
+                root.sections = root._buildSections;
+                root._saveIndexCache(root._buildSections);
+            }
         }
 
         function loadNext() {
-            if (currentIndex >= files.length) return
-            path = Quickshell.shellPath(files[currentIndex].file)
-            reload()
+            if (currentIndex >= files.length) return;
+            path = Quickshell.shellPath(files[currentIndex].file);
+            reload();
         }
 
         onLoaded: {
@@ -107,85 +152,75 @@ Item {
             if (content) {
                 root.indexQmlFile(content, files[currentIndex].pageIndex);
             }
-            currentIndex++
-            if (currentIndex < files.length) {
-                Qt.callLater(() => loadNext())
-            }
+            _advance();
         }
-        
+
         onLoadFailed: (error) => {
             console.error("[SearchRegistry] Failed to load file:", path, "Error:", error);
-            currentIndex++;
-            if (currentIndex < files.length) Qt.callLater(() => loadNext());
+            _advance();
         }
     }
 
     function indexQmlFile(qmlText, pageIndex) {
-        if (!qmlText) return
+        if (!qmlText) return;
 
-        // 1. First, find all SearchHandlers to identify "Portals"
-        let handlerRegex = /SearchHandler\s*\{[\s\S]*?searchString\s*:\s*["']([^"']+)["'](?:[\s\S]*?aliases\s*:\s*\[([\s\S]*?)\])?/g
-        let handlerMatch
-        let portals = []
+        // 1. Find all SearchHandlers to identify "Portals"
+        let handlerRegex = /SearchHandler\s*\{[\s\S]*?searchString\s*:\s*["']([^"']+)["'](?:[\s\S]*?aliases\s*:\s*\[([\s\S]*?)\])?/g;
+        let handlerMatch;
+        let portals = [];
         while ((handlerMatch = handlerRegex.exec(qmlText)) !== null) {
-            let canonical = handlerMatch[1]
-            let aliasStr = handlerMatch[2] || ""
-            let aliases = aliasStr.split(",").map(s => s.replace(/["']/g, "").trim()).filter(s => s !== "")
-            portals.push({ canonical: canonical, aliases: aliases })
+            let canonical = handlerMatch[1];
+            let aliasStr = handlerMatch[2] || "";
+            let aliases = aliasStr.split(",").map(s => s.replace(/["']/g, "").trim()).filter(s => s !== "");
+            portals.push({ canonical: canonical, aliases: aliases });
         }
 
-        // 2. If no portals found, use page title as fallback
+        // 2. Fallback to page title if no portals found
         if (portals.length === 0) {
-            portals.push({ canonical: getPageName(pageIndex), aliases: [] })
+            portals.push({ canonical: getPageName(pageIndex), aliases: [] });
         }
 
         // 3. Find all searchable strings
-        let propRegex = /(?:title|text|buttonText|placeholderText|mainText|label|name|description|hint|headerText)\s*:\s*(?:(?:qsTr|qsTranslate)\s*\(\s*)?["']([^"']+)["']/g
-        let propMatch
-        let allStrings = []
+        let propRegex = /(?:title|text|buttonText|placeholderText|mainText|label|name|description|hint|headerText)\s*:\s*(?:(?:qsTr|qsTranslate)\s*\(\s*)?["']([^"']+)["']/g;
+        let propMatch;
+        let allStrings = [];
         while ((propMatch = propRegex.exec(qmlText)) !== null) {
-            let str = propMatch[1]
-            if (str.length >= 2 && !allStrings.includes(str)) allStrings.push(str)
+            let str = propMatch[1];
+            if (str.length >= 2 && !allStrings.includes(str)) allStrings.push(str);
         }
 
-        // Register each portal as a searchable section
         portals.forEach(portal => {
             registerSection({
                 pageIndex: pageIndex,
                 title: getPageName(pageIndex),
                 canonical: portal.canonical,
                 aliases: portal.aliases,
-                contentStrings: allStrings // Map all strings in file to these portals for now
-            })
-        })
+                contentStrings: allStrings
+            });
+        });
     }
 
     function getPageName(index) {
-        const names = ["Network", "Bluetooth", "Audio", "Display", "Style", "Widgets", "System", "Services", "Profile", "About"]
-        return names[index] || "Unknown"
+        const names = ["Network", "Bluetooth", "Audio", "Display", "Style", "Widgets", "System", "Services", "Profile", "About"];
+        return names[index] || "Unknown";
     }
 
     function registerSection(data) {
-        let tokens = new Set()
-        
-        // Add canonical, aliases, and content to tokens
-        tokenize(data.canonical).forEach(t => tokens.add(t))
-        data.aliases.forEach(a => tokenize(a).forEach(t => tokens.add(t)))
-        
-        // contentStrings help finding the portal even if user doesn't type canonical name
-        data.contentStrings.forEach(s => tokenize(s).forEach(t => tokens.add(t)))
-        
-        data.tokens = Array.from(tokens)
-        data.translatedTitle = qsTr(data.title)
-        
-        let newSections = sections.slice()
-        newSections.push(data)
-        sections = newSections
+        let tokens = new Set();
+        tokenize(data.canonical).forEach(t => tokens.add(t));
+        data.aliases.forEach(a => tokenize(a).forEach(t => tokens.add(t)));
+        data.contentStrings.forEach(s => tokenize(s).forEach(t => tokens.add(t)));
+
+        data.tokens = Array.from(tokens);
+        data.translatedTitle = qsTr(data.title);
+        data.canonicalLower = data.canonical.toLowerCase();
+        data.aliasesLower = data.aliases.map(a => a.toLowerCase());
+        _buildSections.push(data);
     }
 
     function tokenize(text) {
-        if (!text) return []
-        return text.toLowerCase().split(/[^a-z0-9_]+/).filter(t => t.length >= 2)
+        if (!text) return [];
+        return text.toLowerCase().split(/[^a-z0-9_]+/).filter(t => t.length >= 2);
     }
 
     function levenshtein(a, b) {
@@ -204,62 +239,63 @@ Item {
     }
 
     function getResultsRanked(query) {
-        if (!query || query.trim() === "") return []
-        query = query.toLowerCase().trim()
-        let queryTokens = tokenize(query)
-        
-        let results = []
+        if (!query || query.trim() === "") return [];
+        if (sections.length === 0) {
+            ensureIndexed();
+            return [];
+        }
+        query = query.toLowerCase().trim();
+        let queryTokens = tokenize(query);
+
+        let results = [];
         for (let section of sections) {
-            let score = 0
-            
-            // Priority 1: Canonical match
-            if (section.canonical.toLowerCase() === query) score += 10000
-            else if (section.canonical.toLowerCase().includes(query)) score += 5000
-            
-            // Priority 2: Alias match
-            section.aliases.forEach(a => {
-                if (a.toLowerCase() === query) score += 8000
-                else if (a.toLowerCase().includes(query)) score += 4000
-            })
-            
-            // Priority 3: Token match
+            let score = 0;
+            const canonLow = section.canonicalLower || section.canonical.toLowerCase();
+            const aliasesLow = section.aliasesLower || section.aliases.map(a => a.toLowerCase());
+
+            if (canonLow === query) score += 10000;
+            else if (canonLow.includes(query)) score += 5000;
+
+            for (let i = 0; i < aliasesLow.length; i++) {
+                const aLow = aliasesLow[i];
+                if (aLow === query) score += 8000;
+                else if (aLow.includes(query)) score += 4000;
+            }
+
             for (let qToken of queryTokens) {
                 for (let sToken of section.tokens) {
-                    if (sToken === qToken) score += 1000
-                    else if (sToken.includes(qToken)) score += 200
+                    if (sToken === qToken) score += 1000;
+                    else if (sToken.includes(qToken)) score += 200;
                 }
             }
-            
+
             if (score > 0) {
                 results.push({
                     pageIndex: section.pageIndex,
                     title: section.translatedTitle,
-                    matchedString: section.canonical, // Always return the canonical portal name
+                    matchedString: section.canonical,
                     score: score
-                })
+                });
             }
         }
-        
-        results.sort((a, b) => b.score - a.score)
-        
-        // --- STRICT DEDUPLICATION ---
-        let uniqueResults = []
-        let seenTargets = new Set()
-        
+
+        results.sort((a, b) => b.score - a.score);
+
+        let uniqueResults = [];
+        let seenTargets = new Set();
         for (let res of results) {
-            // deduplicate by page + canonical target
-            let key = res.pageIndex + "|" + res.matchedString.toLowerCase()
+            let key = res.pageIndex + "|" + res.matchedString.toLowerCase();
             if (!seenTargets.has(key)) {
-                uniqueResults.push(res)
-                seenTargets.add(key)
+                uniqueResults.push(res);
+                seenTargets.add(key);
             }
         }
-        
-        return uniqueResults
+
+        return uniqueResults;
     }
 
     function getBestResult(query) {
-        let results = getResultsRanked(query)
-        return results.length > 0 ? results[0] : null
+        let results = getResultsRanked(query);
+        return results.length > 0 ? results[0] : null;
     }
 }

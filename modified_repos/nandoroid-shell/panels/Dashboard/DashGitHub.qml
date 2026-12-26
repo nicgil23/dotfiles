@@ -13,79 +13,24 @@ import Qt5Compat.GraphicalEffects
  */
 Item {
     id: root
-    property string username: (Config.ready && Config.options.github) ? Config.options.github.githubUsername : ""
-    property var profile: null
-    property var contribWeeks: []
-    property int totalContribs: 0
-    property var repos: []
-    property bool loading: false
-    property string errorMsg: ""
+    property string username: GitHubService.username
+    property var profile: GitHubService.profile
+    property var contribWeeks: GitHubService.contribWeeks
+    property int totalContribs: GitHubService.totalContribs
+    property var repos: GitHubService.repos
+    property bool loading: GitHubService.loading
+    property string errorMsg: GitHubService.errorMsg
 
     // Matugen colors
     readonly property color contentColor: Appearance.colors.colOnLayer1
     readonly property real midOpacity: 0.7
     readonly property real lowOpacity: 0.45
 
-    onUsernameChanged: { if (username) fetch() }
-    Component.onCompleted: { if (username) fetch() }
+    onUsernameChanged: { if (username) GitHubService.fetch(false) }
+    Component.onCompleted: { if (username) GitHubService.fetch(false) }
 
-    function fetch() {
-        if (!username) return;
-        loading = true;
-        errorMsg = "";
-        profileProc.running = true;
-        reposProc.running = true;
-        contribProc.running = true;
-    }
-
-    // ── Data Processors ──
-    
-    // 1. User Profile
-    Process {
-        id: profileProc
-        command: ["sh", "-c", `curl -s -H "Authorization: token ${Config.ready ? Config.options.github.githubToken : ""}" https://api.github.com/users/${root.username}`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    let data = JSON.parse(this.text)
-                    if (data.login) root.profile = data
-                    else root.errorMsg = data.message || "User not found"
-                } catch(e) { root.errorMsg = "Parse error" }
-            }
-        }
-        onExited: (code) => { if (code !== 0) root.errorMsg = "Request failed" }
-    }
-
-    // 2. Repositories
-    Process {
-        id: reposProc
-        command: ["sh", "-c", `curl -s -H "Authorization: token ${Config.ready ? Config.options.github.githubToken : ""}" "https://api.github.com/users/${root.username}/repos?sort=updated&per_page=6"`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    let data = JSON.parse(this.text)
-                    if (Array.isArray(data)) root.repos = data
-                } catch(e) {}
-            }
-        }
-    }
-
-    // 3. Contributions Heatmap (GraphQL for precision)
-    Process {
-        id: contribProc
-        command: ["sh", "-c", `curl -s -H "Authorization: token ${Config.ready ? Config.options.github.githubToken : ""}" -X POST -d '{"query": "query { user(login: \\"${root.username}\\") { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { contributionCount color } } } } } }"}' https://api.github.com/graphql`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    let data = JSON.parse(this.text)
-                    let cal = data.data.user.contributionsCollection.contributionCalendar
-                    root.totalContribs = cal.totalContributions
-                    root.contribWeeks = cal.weeks
-                } catch(e) {}
-                root.loading = false
-            }
-        }
-        onExited: (code) => { root.loading = false }
+    function fetch(force = false) {
+        GitHubService.fetch(force);
     }
 
     // ── Empty state (no username) ──
@@ -269,7 +214,7 @@ Item {
                 // Refresh button moved here for easy access
                 RippleButton {
                     implicitWidth: 28 * Appearance.effectiveScale; implicitHeight: 28 * Appearance.effectiveScale; buttonRadius: 14 * Appearance.effectiveScale; colBackground: "transparent"
-                    onClicked: root.fetch()
+                    onClicked: root.fetch(true)
                     MaterialSymbol { anchors.centerIn: parent; text: "refresh"; iconSize: 15 * Appearance.effectiveScale; color: Appearance.colors.colSubtext }
                     StyledToolTip { text: "Refresh GitHub data" }
                 }

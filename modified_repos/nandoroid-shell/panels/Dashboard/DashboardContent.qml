@@ -500,7 +500,7 @@ Item {
                 // Tab 5: GitHub
                 Loader {
                     anchors.fill: parent
-                    active: true
+                    active: GlobalStates.dashboardOpen && root.currentTab === 5
                     visible: root.currentTab === 5
                     opacity: visible ? 1 : 0
                     transform: Translate { y: root.currentTab === 5 ? 0 : (root.currentTab > 5 ? -12 * Appearance.effectiveScale : 12 * Appearance.effectiveScale)
@@ -509,10 +509,8 @@ Item {
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
                     sourceComponent: DashGitHub { width: contentArea.width; height: contentArea.height }
 
-                    onVisibleChanged: {
-                        if (visible && item && !item.loading && (item.errorMsg !== "" || !item.profile)) {
-                            item.fetch()
-                        }
+                    onLoaded: {
+                        GitHubService.fetch(false);
                     }
                 }
             } // End contentArea

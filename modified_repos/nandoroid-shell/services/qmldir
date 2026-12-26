@@ -52,3 +52,4 @@ singleton GlobalFocusGrab GlobalFocusGrab.qml
 singleton VersionService VersionService.qml
 singleton DropzoneService DropzoneService.qml
 singleton ThumbnailService ThumbnailService.qml
+singleton GitHubService GitHubService.qml

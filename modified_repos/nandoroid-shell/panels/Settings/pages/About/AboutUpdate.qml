@@ -80,10 +80,9 @@ ColumnLayout {
                             installState.channel = modelData.value;
                             installStateView.writeAdapter();
                             checkUpdateCollector.clear()
-                            gitLogProc.running = false
-                            gitTagProc.running = false
-                            gitLogProc.running = true
-                            gitTagProc.running = true
+                            updateRoot._lastFetchTs = 0
+                            checkUpdateProc.running = false
+                            checkUpdateProc.running = true
                         }
                     }
                 }
@@ -99,12 +98,27 @@ ColumnLayout {
         color: Appearance.m3colors.m3surfaceContainerHigh
         visible: installState.install_dir !== ""
         
+        property double _lastFetchTs: 0
+        readonly property real _fetchTtlMs: 5 * 60 * 1000
+
+        onVisibleChanged: {
+            if (visible && installState.install_dir !== "") {
+                gitLogProc.running = false;
+                gitTagProc.running = false;
+                gitLogProc.running = true;
+                gitTagProc.running = true;
+                if ((Date.now() - updateRoot._lastFetchTs) >= updateRoot._fetchTtlMs && !checkUpdateProc.running) {
+                    checkUpdateProc.running = true;
+                }
+            }
+        }
+
         Process {
             id: checkUpdateProc
             command: ["bash", "-c", `
                 cd '${installState.install_dir}' || exit
+                git fetch --tags origin main >/dev/null 2>&1 || true
                 if [ '${installState.channel}' = 'stable' ]; then
-                    git fetch --tags >/dev/null 2>&1
                     LATEST=$(git describe --tags $(git rev-list --tags --max-count=1 2>/dev/null) 2>/dev/null)
                     if [ -z "$LATEST" ]; then echo "Up to date"; exit 0; fi
                     
@@ -117,7 +131,6 @@ ColumnLayout {
                         echo "Up to date"
                     fi
                 else
-                    git fetch origin main >/dev/null 2>&1
                     LOCAL=$(git rev-parse HEAD)
                     REMOTE=$(git rev-parse origin/main)
                     if [ "$LOCAL" != "$REMOTE" ]; then 
@@ -133,6 +146,13 @@ ColumnLayout {
                 fi
             `]
             stdout: StdioCollector { id: checkUpdateCollector }
+            onExited: () => {
+                updateRoot._lastFetchTs = Date.now();
+                gitLogProc.running = false;
+                gitTagProc.running = false;
+                gitLogProc.running = true;
+                gitTagProc.running = true;
+            }
         }
 
         RowLayout {
@@ -171,12 +191,9 @@ ColumnLayout {
                 buttonRadius: 20 * Appearance.effectiveScale
                 colBackground: Appearance.colors.colPrimary
                 onClicked: {
+                    updateRoot._lastFetchTs = 0
                     checkUpdateProc.running = false
                     checkUpdateProc.running = true
-                    gitLogProc.running = false
-                    gitTagProc.running = false
-                    gitLogProc.running = true
-                    gitTagProc.running = true
                 }
                 RowLayout {
                     anchors.centerIn: parent
@@ -304,7 +321,7 @@ ColumnLayout {
 
             Process {
                 id: gitLogProc
-                command: ["bash", "-c", `cd '${installState.install_dir}' && git fetch origin && git log --oneline -n 10 origin/main`]
+                command: ["bash", "-c", `cd '${installState.install_dir}' && git log --oneline -n 10 origin/main 2>/dev/null || git log --oneline -n 10`]
                 stdout: StdioCollector { id: gitLogCollector }
                 running: updateRoot.visible && installState.install_dir !== ""
             }
@@ -358,7 +375,7 @@ ColumnLayout {
 
             Process {
                 id: gitTagProc
-                command: ["bash", "-c", `cd '${installState.install_dir}' && git fetch --tags && git tag --sort=-creatordate | head -n 10`]
+                command: ["bash", "-c", `cd '${installState.install_dir}' && git tag --sort=-creatordate | head -n 10`]
                 stdout: StdioCollector { id: gitTagCollector }
                 running: updateRoot.visible && installState.install_dir !== ""
             }

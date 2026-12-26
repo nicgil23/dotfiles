@@ -51,11 +51,28 @@ Singleton {
         return result
     }
 
+    property var _memCache: ({})
+    property var _memOrder: []
+    readonly property int _maxMemEntries: 40
+    property string _pendingKey: ""
+
+    function _storeCache(key, status, lines) {
+        if (!key) return;
+        const idx = _memOrder.indexOf(key);
+        if (idx !== -1) _memOrder.splice(idx, 1);
+        _memOrder.push(key);
+        _memCache[key] = { status: status, lines: lines };
+        while (_memOrder.length > _maxMemEntries) {
+            const oldest = _memOrder.shift();
+            delete _memCache[oldest];
+        }
+    }
+
     Timer {
         id: syncTimer
         interval: 300
         repeat: true
-        running: root.status === "ok" && root.lyricsLines.length > 0
+        running: root.status === "ok" && root.lyricsLines.length > 0 && (root.activePlayer?.isPlaying ?? false)
         onTriggered: {
             const pos = root.activePlayer?.position ?? 0
             let idx = -1
@@ -79,6 +96,7 @@ Singleton {
                 if (trimmed === "not_found") { 
                     root.status = "not_found"
                     root.slots = root.getEmptySlots("No lyrics found")
+                    root._storeCache(root._pendingKey, "not_found", [])
                     return 
                 }
                 if (trimmed === "no_info")   { 
@@ -100,8 +118,14 @@ Singleton {
                     if (!isNaN(t)) lines.push({ time: t, originalText: orig, romajiText: romaji })
                 }
 
-                if (lines.length === 0) { root.status = "not_found"; return }
+                if (lines.length === 0) {
+                    root.status = "not_found"
+                    root.slots = root.getEmptySlots("No lyrics found")
+                    root._storeCache(root._pendingKey, "not_found", [])
+                    return
+                }
 
+                root._storeCache(root._pendingKey, "ok", lines)
                 root.lyricsLines = lines
                 root.activeIndex = -1
                 root.slots = root.buildSlots(-1)
@@ -132,6 +156,22 @@ Singleton {
             return 
         }
 
+        const key = `${title.trim().toLowerCase()}::${artist.trim().toLowerCase()}`
+        const cached = root._memCache[key]
+        if (cached) {
+            if (cached.status === "ok" && cached.lines.length > 0) {
+                root.lyricsLines = cached.lines
+                root.activeIndex = -1
+                root.slots = root.buildSlots(-1)
+                root.status = "ok"
+            } else {
+                root.status = "not_found"
+                root.slots = root.getEmptySlots("No lyrics found")
+            }
+            return
+        }
+
+        root._pendingKey = key
         const pythonExec = "python3"
         const scriptPath = Quickshell.shellPath("scripts/lyrics.py")
 
