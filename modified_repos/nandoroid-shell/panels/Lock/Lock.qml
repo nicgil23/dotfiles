@@ -72,6 +72,8 @@ Scope {
     readonly property int lockscreenDimTimeoutMs: 20000       // 20s
     readonly property int lockscreenDpmsTimeoutMs: 30000      // 30s (6 min total desde inicio de AFK)
     readonly property int lockscreenSuspendTimeoutMs: 270000  // 4.5 min (10 min total desde inicio de AFK)
+    property bool _displayDimmedOrOff: false
+    property double _lastWakeMs: 0
 
     Timer {
         id: lockscreenDimTimer
@@ -79,6 +81,7 @@ Scope {
         repeat: false
         running: GlobalStates.screenLocked
         onTriggered: {
+            root._displayDimmedOrOff = true
             Quickshell.execDetached([root.idleHandlerScript, "lockscreen-dim"])
         }
     }
@@ -89,6 +92,7 @@ Scope {
         repeat: false
         running: GlobalStates.screenLocked
         onTriggered: {
+            root._displayDimmedOrOff = true
             Quickshell.execDetached([root.idleHandlerScript, "dpms-off"])
         }
     }
@@ -108,7 +112,14 @@ Scope {
         lockscreenDimTimer.restart()
         lockscreenDpmsTimer.restart()
         lockscreenSuspendTimer.restart()
-        Quickshell.execDetached([root.idleHandlerScript, "dpms-on"])
+        if (root._displayDimmedOrOff) {
+            const now = Date.now()
+            if ((now - root._lastWakeMs) > 2000) {
+                root._lastWakeMs = now
+                root._displayDimmedOrOff = false
+                Quickshell.execDetached([root.idleHandlerScript, "dpms-on"])
+            }
+        }
     }
 
     Connections {
@@ -143,10 +154,12 @@ Scope {
                 // Reset auth state and try fingerprint
                 LockContext.reset()
                 LockContext.tryFingerUnlock()
+                root._displayDimmedOrOff = false
                 lockscreenDimTimer.restart()
                 lockscreenDpmsTimer.restart()
                 lockscreenSuspendTimer.restart()
             } else {
+                root._displayDimmedOrOff = false
                 lockscreenDimTimer.stop()
                 lockscreenDpmsTimer.stop()
                 lockscreenSuspendTimer.stop()

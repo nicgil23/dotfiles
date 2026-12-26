@@ -15,9 +15,21 @@ Singleton {
     property bool active: false
     readonly property string scriptPath: Directories.home.replace("file://", "") + "/.config/hypr/scripts/vpn-ucm.sh"
 
+    function _checkNow() {
+        activeStateProc.running = false;
+        activeStateProc.running = true;
+    }
+
     function toggle() {
         Quickshell.execDetached(["bash", root.scriptPath]);
-        // State will be updated by the polling timer
+        postToggleTimer.restart();
+    }
+
+    Timer {
+        id: postToggleTimer
+        interval: 2000
+        repeat: false
+        onTriggered: root._checkNow()
     }
 
     // Active state check process
@@ -29,16 +41,22 @@ Singleton {
         }
     }
 
-    // Polling timer to keep the toggle UI accurate
+    // Only poll when Quick Settings is open or VPN is active (not every 3s idle)
     Timer {
         id: pollTimer
-        interval: 3000
-        running: true
+        interval: 5000
+        running: GlobalStates.quickSettingsOpen || root.active
         repeat: true
         triggeredOnStart: true
-        onTriggered: {
-            activeStateProc.running = false;
-            activeStateProc.running = true;
+        onTriggered: root._checkNow()
+    }
+
+    Connections {
+        target: Network
+        function onNetworkNameChanged() {
+            root._checkNow();
         }
     }
+
+    Component.onCompleted: root._checkNow()
 }

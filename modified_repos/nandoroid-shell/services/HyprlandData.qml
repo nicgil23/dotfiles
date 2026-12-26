@@ -182,10 +182,6 @@ Singleton {
     Component.onCompleted: {
         updateAll();
         fetchInitialLayout();
-        // Check initial special workspace state
-        Qt.callLater(function() {
-            getMonitors.running = true;
-        });
     }
 
     // Also populate special workspace from monitor data
@@ -220,7 +216,24 @@ Singleton {
                 activeWinUpdateTimer.restart();
             } else if (name === "activewindow" || name === "activewindowv2") {
                 activeWinUpdateTimer.restart();
-            } else if (["openwindow", "closewindow", "movewindow", "windowtitle", "fullscreen", "changefloatingmode"].includes(name)) {
+            } else if (name === "windowtitlev2") {
+                const raw = String(event.data || "");
+                const sep = raw.indexOf(",");
+                if (sep !== -1) {
+                    const addr = "0x" + raw.substring(0, sep).trim().replace(/^0x/, "");
+                    const newTitle = raw.substring(sep + 1);
+                    const win = root.windowByAddress[addr];
+                    if (win) {
+                        win.title = newTitle;
+                        root.windowListChanged();
+                        return;
+                    }
+                }
+                windowUpdateTimer.restart();
+            } else if (name === "windowtitle") {
+                // Handled in-place by windowtitlev2 without spawning hyprctl clients -j
+                return;
+            } else if (["openwindow", "closewindow", "movewindow", "fullscreen", "changefloatingmode"].includes(name)) {
                 windowUpdateTimer.restart();
             } else if (name === "monitoradded" || name === "monitorremoved") {
                 monitorUpdateTimer.restart();

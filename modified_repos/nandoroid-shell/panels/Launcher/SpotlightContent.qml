@@ -70,7 +70,7 @@ Rectangle {
             clip: true
             spacing: 4 * Appearance.effectiveScale
             
-            model: root.resultsProxy
+            model: GlobalStates.spotlightOpen ? root.resultsProxy : []
             delegate: LauncherListView {
                 result: modelData
                 selected: root.selectedIndex === index

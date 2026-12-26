@@ -12,8 +12,17 @@ import "../core"
 Singleton {
     id: root
 
-    readonly property var _entryCache: ({})
+    property var _entryCache: ({})
+    property var _poolById: ({})
     property list<string> unpinnedOrder: []
+
+    readonly property int _desktopEntryCount: DesktopEntries.applications.values.length
+    on_DesktopEntryCountChanged: root._entryCache = ({})
+
+    readonly property var _compiledIgnoredRegexes: {
+        if (!Config.ready || !Config.options.dock || !Config.options.dock.ignoredAppRegexes) return [];
+        return Config.options.dock.ignoredAppRegexes.map(pattern => new RegExp(pattern, "i"));
+    }
 
     ListModel {
         id: appsModel
@@ -36,7 +45,7 @@ Singleton {
 
     function getDesktopEntry(appId) {
         if (!appId) return null;
-        if (_entryCache[appId]) return _entryCache[appId];
+        if (_entryCache.hasOwnProperty(appId)) return _entryCache[appId];
         let entry = DesktopEntries.byId(appId);
         if (!entry) {
             const apps = Array.from(DesktopEntries.applications.values);
@@ -51,7 +60,8 @@ Singleton {
         if (!entry) {
             entry = DesktopEntries.heuristicLookup(appId);
         }
-        if (entry) _entryCache[appId] = entry;
+        // Cache misses as null to avoid repeated full scans
+        _entryCache[appId] = entry || null;
         return entry;
     }
 
@@ -104,12 +114,10 @@ Singleton {
     }
 
     function _getOrCreateWrapper(id) {
-        for (let i = 0; i < pool.length; i++) {
-            if (pool[i] && pool[i].appId === id) {
-                return pool[i];
-            }
-        }
+        const existing = root._poolById[id];
+        if (existing) return existing;
         const wrapper = appEntryComp.createObject(root, { appId: id });
+        root._poolById[id] = wrapper;
         pool.push(wrapper);
         return wrapper;
     }
@@ -119,8 +127,8 @@ Singleton {
 
         const _toplevels = ToplevelManager.toplevels.values;
         const pinnedApps = Config.options.dock.pinnedApps ?? [];
-        const ignoredRegexStrings = Config.options.dock.ignoredAppRegexes ?? [];
-        const ignoredRegexes = ignoredRegexStrings.map(pattern => new RegExp(pattern, "i"));
+        const pinnedSet = new Set(pinnedApps.map(p => p.toLowerCase()));
+        const ignoredRegexes = root._compiledIgnoredRegexes;
 
         const map = new Map();
         let currentRunningIds = [];
@@ -153,11 +161,11 @@ Singleton {
 
         // 3. Sync unpinnedOrder
         let updatedUnpinnedOrder = root.unpinnedOrder.filter(id => {
-            return currentRunningIds.includes(id) && !pinnedApps.map(p => p.toLowerCase()).includes(id);
+            return currentRunningIds.includes(id) && !pinnedSet.has(id);
         });
 
         for (const id of currentRunningIds) {
-            if (!pinnedApps.map(p => p.toLowerCase()).includes(id) && !updatedUnpinnedOrder.includes(id)) {
+            if (!pinnedSet.has(id) && !updatedUnpinnedOrder.includes(id)) {
                 updatedUnpinnedOrder.push(id);
             }
         }

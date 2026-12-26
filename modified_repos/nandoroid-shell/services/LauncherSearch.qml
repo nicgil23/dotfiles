@@ -13,16 +13,25 @@ Singleton {
     property var clipboardHistory: []
     property var usageData: ({})
     readonly property string clipboardThumbnailDir: "/tmp/nandoroid/clipboard"
+    property var _decodedClipIds: ({})
 
     onClipboardHistoryChanged: {
         if (!clipboardHistory || clipboardHistory.length === 0) return;
-        Quickshell.execDetached(["mkdir", "-p", root.clipboardThumbnailDir]);
-        clipboardHistory.forEach(entry => {
-            if (entry.isImage) {
-                const thumbPath = root.clipboardThumbnailDir + "/" + entry.id + ".png";
-                Quickshell.execDetached(["sh", "-c", 'test -f "$2" || cliphist decode "$1" > "$2"', "sh", entry.id, thumbPath]);
+        const missing = [];
+        for (let i = 0; i < clipboardHistory.length; i++) {
+            const entry = clipboardHistory[i];
+            if (entry.isImage && !root._decodedClipIds[entry.id]) {
+                root._decodedClipIds[entry.id] = true;
+                missing.push(entry.id);
             }
-        });
+        }
+        if (missing.length === 0) return;
+        // Batch-decode only newly seen clipboard images in a single sh invocation
+        Quickshell.execDetached([
+            "sh", "-c",
+            'dir="$1"; shift; mkdir -p "$dir"; for id in "$@"; do out="$dir/${id}.png"; [ -s "$out" ] || cliphist decode "$id" > "$out" 2>/dev/null; done',
+            "sh", root.clipboardThumbnailDir, ...missing
+        ]);
     }
 
     function closeAll() {
@@ -80,15 +89,21 @@ Singleton {
         }
     }
 
+    property var _fileSearchCache: ({})
+    property var _fileSearchOrder: []
+    readonly property int _maxFileCacheEntries: 15
+    readonly property real _fileCacheTtlMs: 15000
+
     Process {
         id: fileSearchProc
         running: false
         property var results: []
+        property string _pendingTerm: ""
         command: ["fd", "-i", "-t", "f", "--max-results", "20", "", "/home"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = this.text.trim().split("\n").filter(l => l.length > 0);
-                fileSearchProc.results = lines.map(path => {
+                const mapped = lines.map(path => {
                     const parts = path.split("/");
                     const name = parts[parts.length - 1];
                     return {
@@ -105,11 +120,31 @@ Singleton {
                         }
                     };
                 });
+                if (fileSearchProc._pendingTerm !== "") {
+                    const k = fileSearchProc._pendingTerm.toLowerCase();
+                    const idx = root._fileSearchOrder.indexOf(k);
+                    if (idx !== -1) root._fileSearchOrder.splice(idx, 1);
+                    root._fileSearchOrder.push(k);
+                    root._fileSearchCache[k] = { ts: Date.now(), results: mapped };
+                    while (root._fileSearchOrder.length > root._maxFileCacheEntries) {
+                        const oldest = root._fileSearchOrder.shift();
+                        delete root._fileSearchCache[oldest];
+                    }
+                }
+                fileSearchProc.results = mapped;
                 _triggerVal++;
             }
         }
         function runSearch(term) {
+            const k = term.toLowerCase();
+            const cached = root._fileSearchCache[k];
+            if (cached && (Date.now() - cached.ts) < root._fileCacheTtlMs) {
+                fileSearchProc.results = cached.results;
+                _triggerVal++;
+                return;
+            }
             running = false;
+            _pendingTerm = term;
             const home = FileUtils.trimFileProtocol(Directories.home.toString());
             command = ["fd", "-i", "-t", "f", "--max-results", "20", term, home];
             running = true;
@@ -117,8 +152,29 @@ Singleton {
     }
 
     onQueryChanged: {
-        if (Config.ready && Config.options.search && query.trim().startsWith(Config.options.search.filePrefix)) {
+        if (!Config.ready || !Config.options.search) return;
+        const trimmed = query.trim();
+        if (trimmed.startsWith(Config.options.search.filePrefix)) {
             fileSearchTimer.restart();
+        }
+        if (trimmed.startsWith(Config.options.search.mathPrefix)) {
+            const expr = trimmed.slice(Config.options.search.mathPrefix.length).trim();
+            if (expr.length === 0) {
+                mathDebounceTimer.stop();
+                mathProc.result = "";
+                root._lastMathExpr = "";
+            } else if (root._mathCache[expr] !== undefined) {
+                mathDebounceTimer.stop();
+                mathProc.result = root._mathCache[expr];
+                root._lastMathExpr = expr;
+            } else if (expr !== root._lastMathExpr) {
+                root._lastMathExpr = expr;
+                mathProc.result = "";
+                mathDebounceTimer.restart();
+            }
+        }
+        if (!root._emojisRequested && trimmed.startsWith(Config.options.search.emojiPrefix)) {
+            root._emojisRequested = true;
         }
     }
 
@@ -133,8 +189,11 @@ Singleton {
                     const isImage = line.includes("[[ binary data");
                     return { id: id, raw: line, isImage: isImage };
                 });
-                
-                if (JSON.stringify(newHistory) !== JSON.stringify(root.clipboardHistory)) {
+
+                const prev = root.clipboardHistory;
+                const sameHead = newHistory.length === prev.length &&
+                    (newHistory.length === 0 || newHistory[0].id === prev[0].id);
+                if (!sameHead || JSON.stringify(newHistory) !== JSON.stringify(prev)) {
                     root.clipboardHistory = newHistory;
                 }
             }
@@ -149,11 +208,17 @@ Singleton {
         onTriggered: cliphistProc.running = true
     }
 
+    property bool _writingUsage: false
+
     FileView {
         id: usageFile
         path: Quickshell.shellPath("data/app_usage.json")
         watchChanges: true
         onLoaded: {
+            if (root._writingUsage) {
+                root._writingUsage = false;
+                return;
+            }
             try {
                 root.usageData = JSON.parse(text());
             } catch(e) {
@@ -188,6 +253,7 @@ Singleton {
         currentUsage.history = currentUsage.history.filter(t => t > thirtyDaysAgo);
         
         root.usageData[appId] = currentUsage;
+        root._writingUsage = true;
         
         const dataStr = JSON.stringify(root.usageData);
         const path = Quickshell.shellPath("data/app_usage.json");
@@ -234,6 +300,7 @@ Singleton {
     }
     
     Component.onCompleted: {
+        Quickshell.execDetached(["mkdir", "-p", root.clipboardThumbnailDir])
         triggerUpdate()
         cliphistProc.running = true
         usageFile.reload()
@@ -322,8 +389,10 @@ Singleton {
 
             return {
                 name: app.name,
+                nameLower: (app.name || "").toLowerCase(),
                 icon: app.icon || "application-x-executable",
                 id: app.id,
+                idLower: (app.id || "").toLowerCase(),
                 execute: () => { recordExecution(app.id); app.execute(); },
                 isPlugin: false,
                 subtitle: app.id,
@@ -343,15 +412,40 @@ Singleton {
     
     property int _triggerVal: 0
 
+    property var _mathCache: ({})
+    property string _lastMathExpr: ""
+
+    Timer {
+        id: mathDebounceTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            if (root._lastMathExpr !== "") {
+                mathProc.calculate(root._lastMathExpr);
+            }
+        }
+    }
+
     Process {
         id: mathProc
         property string result: ""
+        property string _pendingExpr: ""
         command: ["qalc", "-t"]
         stdout: StdioCollector {
-            onStreamFinished: { mathProc.result = this.text.trim(); }
+            onStreamFinished: {
+                const val = this.text.trim();
+                if (mathProc._pendingExpr !== "") {
+                    root._mathCache[mathProc._pendingExpr] = val;
+                }
+                if (mathProc._pendingExpr === root._lastMathExpr) {
+                    mathProc.result = val;
+                    root._triggerVal++;
+                }
+            }
         }
         function calculate(expr) {
             running = false;
+            _pendingExpr = expr;
             command = ["qalc", "-t", expr];
             running = true;
         }
@@ -359,19 +453,21 @@ Singleton {
 
     property var emojiList: []
     property bool emojisLoaded: false
+    property bool _emojisRequested: false
 
     FileView {
         id: emojiFile
-        path: Quickshell.shellPath("data/emojis.txt")
+        path: root._emojisRequested ? Quickshell.shellPath("data/emojis.txt") : ""
         onLoaded: {
             const lines = text().split("\n");
             const list = [];
             for (const line of lines) {
                 const match = line.match(/^(\S+)\s+(.+)$/);
-                if (match) list.push({ emoji: match[1], name: match[2] });
+                if (match) list.push({ emoji: match[1], name: match[2], nameLower: match[2].toLowerCase() });
             }
             emojiList = list;
             emojisLoaded = true;
+            root._triggerVal++;
         }
     }
 
@@ -408,12 +504,12 @@ Singleton {
         if (strippedQuery.startsWith(Config.options.search.mathPrefix)) {
             const mathExpr = strippedQuery.slice(Config.options.search.mathPrefix.length).trim();
             if (mathExpr.length > 0) {
-                mathProc.calculate(mathExpr);
+                const displayVal = root._mathCache[mathExpr] !== undefined ? root._mathCache[mathExpr] : (mathProc.result || "...");
                 results.push({
                     name: "Math Result",
-                    subtitle: mathExpr + " = " + (mathProc.result || "..."),
+                    subtitle: mathExpr + " = " + displayVal,
                     id: "math-result", icon: "calculate", isPlugin: true, category: "Command", emoji: "",
-                    execute: () => { Quickshell.clipboardText = mathProc.result; root.closeAll(); }
+                    execute: () => { Quickshell.clipboardText = displayVal; root.closeAll(); }
                 });
             }
         } else if (strippedQuery.startsWith(Config.options.search.webPrefix)) {
@@ -533,14 +629,14 @@ Singleton {
 
         if (!isPluginSearch) {
             const loweredQuery = strippedQuery.toLowerCase();
-            
 
-            const filteredApps = allApps.filter(app =>
-                app.name.toLowerCase().includes(loweredQuery) ||
-                app.id.toLowerCase().includes(loweredQuery)
-            ).sort((a, b) => {
-                const nameA = a.name.toLowerCase();
-                const nameB = b.name.toLowerCase();
+            const filteredApps = allApps.filter(app => {
+                const n = app.nameLower || app.name.toLowerCase();
+                const id = app.idLower || app.id.toLowerCase();
+                return n.includes(loweredQuery) || id.includes(loweredQuery);
+            }).sort((a, b) => {
+                const nameA = a.nameLower || a.name.toLowerCase();
+                const nameB = b.nameLower || b.name.toLowerCase();
                 const aStarts = nameA.startsWith(loweredQuery);
                 const bStarts = nameB.startsWith(loweredQuery);
 
@@ -550,10 +646,9 @@ Singleton {
                 if (Config.options.search.enableUsageTracking) {
                     if (b.smartScore !== a.smartScore) return b.smartScore - a.smartScore;
                 }
-                
+
                 return nameA.localeCompare(nameB);
             });
-            
 
             results.push(...filteredApps);
         }

@@ -48,7 +48,7 @@ MouseArea {
         
         IconImage {
             id: trayIcon
-            source: (root.item && root.item.icon) ? root.item.icon : ""
+            source: (!root.monochromeEnabled && root.item && root.item.icon) ? root.item.icon : ""
             visible: source !== "" && !root.monochromeEnabled
             anchors.centerIn: parent
             // Keep original 16x16 size
@@ -77,7 +77,7 @@ MouseArea {
 
             IconImage {
                 id: monoMask
-                source: (root.item && root.item.icon) ? root.item.icon : ""
+                source: (root.monochromeEnabled && root.item && root.item.icon) ? root.item.icon : ""
                 anchors.centerIn: parent
                 width: 16 * Appearance.effectiveScale
                 height: 16 * Appearance.effectiveScale
@@ -89,6 +89,7 @@ MouseArea {
                 anchors.fill: parent
                 source: monoMask
                 desaturation: 1.0
+                cached: true
             }
         }
     }

@@ -19,6 +19,11 @@ Singleton {
     property int seconds: 0
     property string time12h: ""
 
+    property int _lastMinute: -1
+    property int _lastDay: -1
+    property string _lastTimeStyle: ""
+    property string _lastDateFormat: ""
+
     Timer {
         interval: 1000
         running: true
@@ -26,35 +31,45 @@ Singleton {
         triggeredOnStart: true
         onTriggered: {
             const now = new Date()
-            
-            // Manual formatting to ensure leading zeros for 12h mode as requested
             const h = now.getHours()
             const m = now.getMinutes()
-            const is24 = Config.ready && Config.options.time ? Config.options.time.timeStyle === "24H" : true
-            
-            if (is24) {
-                root.currentTime = h.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0")
-            } else {
-                const upper = Config.options.time.timeStyle === "12H_PM"
-                const ap = h >= 12 ? (upper ? "PM" : "pm") : (upper ? "AM" : "am")
-                const h12 = h % 12 || 12
-                root.currentTime = h12.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0") + " " + ap
+            const s = now.getSeconds()
+            const d = now.getDate()
+            const timeStyle = Config.ready && Config.options.time ? (Config.options.time.timeStyle || "24H") : "24H"
+            const dateFmt = Config.dateFormat
+
+            root.seconds = s
+
+            if (m !== root._lastMinute || h !== root.hours || timeStyle !== root._lastTimeStyle) {
+                root._lastMinute = m
+                root._lastTimeStyle = timeStyle
+                root.hours = h
+                root.minutes = m
+
+                if (timeStyle === "24H") {
+                    root.currentTime = h.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0")
+                } else {
+                    const upper = timeStyle === "12H_PM"
+                    const ap = h >= 12 ? (upper ? "PM" : "pm") : (upper ? "AM" : "am")
+                    const h12 = h % 12 || 12
+                    root.currentTime = h12.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0") + " " + ap
+                }
+
+                const h12_raw = h % 12 || 12
+                root.time12h = h12_raw.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0") + " " + (h >= 12 ? "pm" : "am")
             }
-            
-            root.currentDate = Qt.formatDate(now, Config.dateFormat)
-            root.hours = h
-            root.minutes = m
-            root.seconds = now.getSeconds()
-            
-            // Always provide a standard 12h string for accessories
-            const h12_raw = h % 12 || 12
-            root.time12h = h12_raw.toString().padStart(2, "0") + ":" + m.toString().padStart(2, "0") + " " + (h >= 12 ? "pm" : "am")
+
+            if (d !== root._lastDay || dateFmt !== root._lastDateFormat) {
+                root._lastDay = d
+                root._lastDateFormat = dateFmt
+                root.currentDate = Qt.formatDate(now, dateFmt)
+            }
         }
     }
 
-    // Uptime from /proc/uptime
+    // Uptime from /proc/uptime (minute resolution -> poll every 60s)
     Timer {
-        interval: 10000
+        interval: 60000
         running: true
         repeat: true
         triggeredOnStart: true

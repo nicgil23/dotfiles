@@ -45,14 +45,15 @@ Item {
     Image {
         id: fullColorImage
         anchors.fill: parent
-        source: root.resolvedSource !== "" ? root.resolvedSource : ""
+        source: (!root.colorize && root.resolvedSource !== "") ? root.resolvedSource : ""
         visible: !root.colorize && root.resolvedSource !== ""
+        sourceSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
         cache: true
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         
         onStatusChanged: {
-            if (status === Image.Error && root.resolvedSource !== "") {
+            if (status === Image.Error && !root.colorize && root.resolvedSource !== "") {
                 console.error("[CustomIcon] Error loading image:", source);
             }
         }
@@ -67,7 +68,7 @@ Item {
         IconImage {
             id: maskSource
             anchors.fill: parent
-            source: root.resolvedSource !== "" ? root.resolvedSource : ""
+            source: (root.colorize && root.resolvedSource !== "") ? root.resolvedSource : ""
             visible: false
             asynchronous: true
         }

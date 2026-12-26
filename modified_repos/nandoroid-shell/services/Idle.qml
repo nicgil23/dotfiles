@@ -31,10 +31,10 @@ Singleton {
         }
     }
 
-    // Timer to periodically poll process status
+    // Timer to periodically poll process status (30s watchdog instead of 3s)
     Timer {
         id: pollTimer
-        interval: 3000
+        interval: 30000
         running: true
         repeat: true
         triggeredOnStart: true

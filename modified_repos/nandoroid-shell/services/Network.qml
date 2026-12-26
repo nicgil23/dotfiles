@@ -458,11 +458,9 @@ Singleton {
     Process {
         id: rescanProcess
         command: ["nmcli", "dev", "wifi", "list", "--rescan", "yes"]
-        stdout: SplitParser {
-            onRead: {
-                wifiScanning = false;
-                getNetworks.running = true;
-            }
+        onExited: {
+            wifiScanning = false;
+            getNetworks.running = true;
         }
     }
 
@@ -476,7 +474,6 @@ Singleton {
             if (!root.wifiEnabled) return;
             updateConnectionType.startCheck();
             updateNetworkName.exec(updateNetworkName.command);
-            updateNetworkStrength.exec(updateNetworkStrength.command);
             getNetworks.exec(getNetworks.command);
         }
     }
@@ -547,7 +544,7 @@ Singleton {
         id: updateConnectionType
         property string buffer: ""
         command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g"]
-        running: true
+        running: false
         function startCheck() {
             buffer = "";
             running = true;
@@ -611,14 +608,8 @@ Singleton {
         }
     }
 
-    Process {
-        id: updateNetworkStrength
-        running: false
-        command: ["sh", "-c", "nmcli -f IN-USE,SIGNAL,SSID device wifi | awk '/^\\*/{if (NR!=1) {print $2}}'"]
-        stdout: StdioCollector {
-            onStreamFinished: { root.networkStrength = parseInt(text.trim()) || 0; }
-        }
-    }
+    readonly property var _escColonRe: /\\:/g
+    readonly property var _placeholderRe: /___COLON___/g
 
     Process {
         id: getNetworks
@@ -627,41 +618,50 @@ Singleton {
         environment: ({ LANG: "C", LC_ALL: "C" })
         stdout: StdioCollector {
             onStreamFinished: {
-                const rep = new RegExp("\\\\:", "g");
                 const PLACEHOLDER = "___COLON___";
-                const rep2 = new RegExp(PLACEHOLDER, "g");
 
                 const allNetworks = text.trim().split("\n").map(n => {
-                    const net = n.replace(rep, PLACEHOLDER).split(":");
+                    const net = n.replace(root._escColonRe, PLACEHOLDER).split(":");
                     return {
                         active: net[0] === "yes",
-                        strength: parseInt(net[1]),
+                        strength: parseInt(net[1]) || 0,
                         frequency: parseInt(net[2]),
-                        ssid: net[3] ? net[3].replace(rep2, ":") : "",
-                        bssid: net[4] ? net[4].replace(rep2, ":") : "",
+                        ssid: net[3] ? net[3].replace(root._placeholderRe, ":") : "",
+                        bssid: net[4] ? net[4].replace(root._placeholderRe, ":") : "",
                         security: net[5] || ""
                     };
                 }).filter(n => n.ssid && n.ssid.length > 0);
 
-
+                // Derive active networkStrength directly from getNetworks (removes duplicate nmcli call)
+                let activeStrength = 0;
                 const networkMap = new Map();
                 for (const network of allNetworks) {
+                    if (network.active && network.strength > activeStrength) {
+                        activeStrength = network.strength;
+                    }
                     const existing = networkMap.get(network.ssid);
                     if (!existing || (network.active && !existing.active) || (!network.active && !existing.active && network.strength > existing.strength)) {
                         networkMap.set(network.ssid, network);
                     }
                 }
+                root.networkStrength = activeStrength;
 
-                const wifiNetworksData = Array.from(networkMap.values());
                 const oldNetworks = root.wifiNetworks;
-                const newNetworks = [];
+                const oldBySsid = new Map();
+                for (const oldNet of oldNetworks) {
+                    if (oldNet && oldNet.ssid) oldBySsid.set(oldNet.ssid, oldNet);
+                }
 
-                // Reuse existing objects where SSID matches, destroy orphans
-                for (const network of wifiNetworksData) {
-                    const match = oldNetworks.find(n => n.ssid === network.ssid);
+                const newNetworks = [];
+                const keptSet = new Set();
+
+                // Reuse existing objects where SSID matches (O(N))
+                for (const network of networkMap.values()) {
+                    const match = oldBySsid.get(network.ssid);
                     if (match) {
                         match.lastIpcObject = network;
                         newNetworks.push(match);
+                        keptSet.add(match);
                     } else {
                         newNetworks.push(apComp.createObject(root, {
                             lastIpcObject: network
@@ -671,7 +671,7 @@ Singleton {
 
                 // Destroy networks no longer seen
                 for (const old of oldNetworks) {
-                    if (!newNetworks.includes(old)) {
+                    if (!keptSet.has(old)) {
                         Qt.callLater(() => { if (old) old.destroy(); });
                     }
                 }

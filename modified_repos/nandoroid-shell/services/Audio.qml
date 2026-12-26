@@ -117,11 +117,21 @@ Singleton {
         objects: [sink, source]
     }
 
-    function playSystemSound(soundName) {
-        const ogaPath = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}.oga`;
-        const oggPath = `/usr/share/sounds/${root.audioTheme}/stereo/${soundName}.ogg`;
+    property var _themeExtCache: ({})
 
-        Quickshell.execDetached(["ffplay", "-nodisp", "-autoexit", ogaPath]);
-        Quickshell.execDetached(["ffplay", "-nodisp", "-autoexit", oggPath]);
+    function playSystemSound(soundName) {
+        const theme = root.audioTheme;
+        const cachedExt = root._themeExtCache[theme];
+        if (cachedExt) {
+            Quickshell.execDetached(["ffplay", "-nodisp", "-autoexit", `/usr/share/sounds/${theme}/stereo/${soundName}.${cachedExt}`]);
+            return;
+        }
+        const ogaPath = `/usr/share/sounds/${theme}/stereo/${soundName}.oga`;
+        const oggPath = `/usr/share/sounds/${theme}/stereo/${soundName}.ogg`;
+        Quickshell.execDetached([
+            "sh", "-c",
+            'if [ -f "$1" ]; then exec ffplay -nodisp -autoexit "$1"; elif [ -f "$2" ]; then exec ffplay -nodisp -autoexit "$2"; fi',
+            "sh", ogaPath, oggPath
+        ]);
     }
 }

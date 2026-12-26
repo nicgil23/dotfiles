@@ -203,37 +203,40 @@ Singleton {
         }
     }
 
+    property string _cachedGpuName: ""
+    property string _cachedGpuVendor: "Intel"
+    property int _diskTickOffset: 0
+
+    // One-shot static GPU name detection via lspci (avoids running lspci every second)
     Process {
-        id: coreDetectProc
-        command: ["bash", "-c", "MODEL=$(grep -m1 '^model name' /proc/cpuinfo | awk -F: '{print $2}' | xargs); CORES=$(grep -m1 '^cpu cores' /proc/cpuinfo | awk -F: '{print $2}' | xargs); THREADS=$(nproc); echo \"$MODEL|$CORES|$THREADS\""]
+        id: gpuNameProc
+        command: ["bash", "-c", "lspci | grep -iE 'vga|3d|display' | head -n1 | awk -F: '{print $3}' | xargs"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-                const parts = this.text.trim().split("|");
-                if (parts.length >= 3) {
-                    if (parts[0]) root.cpuModel = parts[0];
-                    const cores = parseInt(parts[1]);
-                    if (!isNaN(cores) && cores > 0) root.physicalCores = cores;
-                    const threads = parseInt(parts[2]);
-                    if (!isNaN(threads) && threads > 0) root.cpuThreads = threads;
+                const name = this.text.trim();
+                if (name) {
+                    root._cachedGpuName = name;
+                    root._cachedGpuVendor = (name.includes("AMD") || name.includes("ATI")) ? "AMD" : (name.includes("NVIDIA") ? "NVIDIA" : "Intel");
                 }
             }
         }
     }
 
-    // Native GPU Detection process (Supports AMD, Intel, and NVIDIA)
+    // Lightweight GPU metrics reader (sysfs only, zero lspci per tick)
     Process {
         id: gpuProc
-        command: ["bash", "-c", "NAME=$(lspci | grep -iE 'vga|3d|display' | head -n1 | awk -F: '{print $3}' | xargs); TEMP=$(cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input 2>/dev/null | head -n1 | awk '{print int($1/1000)}'); USAGE=$(cat /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); echo \"$NAME|${TEMP:-0}|${USAGE:-0}\""]
+        command: ["bash", "-c", "TEMP=$(cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input 2>/dev/null | head -n1 | awk '{print int($1/1000)}'); USAGE=$(cat /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); echo \"${TEMP:-0}|${USAGE:-0}\""]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!root._cachedGpuName) return;
                 const parts = this.text.trim().split("|");
-                if (parts.length >= 3 && parts[0]) {
-                    const temp = parseFloat(parts[1]) || 0;
-                    const usage = parseFloat(parts[2]) || 0;
+                if (parts.length >= 2) {
+                    const temp = parseFloat(parts[0]) || 0;
+                    const usage = parseFloat(parts[1]) || 0;
                     root.availableGpus = [{
-                        name: parts[0],
-                        vendor: parts[0].includes("AMD") || parts[0].includes("ATI") ? "AMD" : (parts[0].includes("NVIDIA") ? "NVIDIA" : "Intel"),
+                        name: root._cachedGpuName,
+                        vendor: root._cachedGpuVendor,
                         temp: temp,
                         usage: usage
                     }];
@@ -480,29 +483,35 @@ Singleton {
             }
         }
 
-        fileUptime.reload();
-        const uptimeText = fileUptime.text().trim();
-        if (uptimeText) {
-            const seconds = Math.floor(parseFloat(uptimeText.split(/\s+/)[0]) || 0);
-            const days = Math.floor(seconds / (24 * 3600)), remHours = Math.floor((seconds % (24 * 3600)) / 3600), remMins = Math.floor((seconds % 3600) / 60);
-            if (days > 0) root.uptime = `${days}d ${remHours}h ${remMins}m`;
-            else if (remHours > 0) root.uptime = `${remHours}h ${remMins}m`;
-            else root.uptime = `${remMins}m`;
+        if (cycleCount === 1 || (cycleCount % 30) === 0) {
+            fileUptime.reload();
+            const uptimeText = fileUptime.text().trim();
+            if (uptimeText) {
+                const seconds = Math.floor(parseFloat(uptimeText.split(/\s+/)[0]) || 0);
+                const days = Math.floor(seconds / (24 * 3600)), remHours = Math.floor((seconds % (24 * 3600)) / 3600), remMins = Math.floor((seconds % 3600) / 60);
+                if (days > 0) root.uptime = `${days}d ${remHours}h ${remMins}m`;
+                else if (remHours > 0) root.uptime = `${remHours}h ${remMins}m`;
+                else root.uptime = `${remMins}m`;
+            }
         }
 
-        // 6. Trigger Subprocesses (Temp, GPU, ProcCount & Custom Disks)
-        if (tempProc.running) tempProc.running = false;
-        tempProc.running = true;
+        // 6. Trigger Subprocesses (gated by visible consumer & throttled)
+        if (isMonitorActive || isQuickSettingsOpen || isDesktopWidgetVisible) {
+            if (tempProc.running) tempProc.running = false;
+            tempProc.running = true;
+        }
 
         if (isMonitorActive || isQuickSettingsOpen) {
             if (gpuProc.running) gpuProc.running = false;
             gpuProc.running = true;
 
-            if (procCountProc.running) procCountProc.running = false;
-            procCountProc.running = true;
+            if (!(root.isProcessesTabActive && root.isDgopAvailable)) {
+                if (procCountProc.running) procCountProc.running = false;
+                procCountProc.running = true;
+            }
         }
 
-        if (isMonitorActive || isQuickSettingsOpen || isDesktopWidgetVisible) {
+        if ((isMonitorActive || isQuickSettingsOpen || isDesktopWidgetVisible) && ((cycleCount - root._diskTickOffset) % 15 === 1 || cycleCount === 1)) {
             if (customDiskProc.running) customDiskProc.running = false;
             customDiskProc.running = true;
         }
@@ -528,6 +537,7 @@ Singleton {
         target: GlobalStates
         function onSystemMonitorOpenChanged() {
             if (GlobalStates.systemMonitorOpen) {
+                root._diskTickOffset = cycleCount;
                 root.update();
             }
         }

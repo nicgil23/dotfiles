@@ -193,9 +193,10 @@ Item {
         anchors.centerIn: parent
         width: iconSize
         height: iconSize
-        source: Quickshell.iconPath(root.iconPath, "application-x-executable")
-        sourceSize: Qt.size(iconSize, iconSize)
+        source: !windowPreview.hasContent ? Quickshell.iconPath(root.iconPath, "application-x-executable") : ""
+        sourceSize: Qt.size(64, 64)
         asynchronous: true
+        cache: true
         visible: !windowPreview.hasContent
         z: 0
     }
@@ -241,9 +242,10 @@ Item {
         anchors.margins: 4 * Appearance.effectiveScale
         width: 16 * Appearance.effectiveScale
         height: 16 * Appearance.effectiveScale
-        source: Quickshell.iconPath(root.iconPath, "application-x-executable")
-        sourceSize: Qt.size(16 * Appearance.effectiveScale, 16 * Appearance.effectiveScale)
+        source: (windowPreview.hasContent && !root.compactMode) ? Quickshell.iconPath(root.iconPath, "application-x-executable") : ""
+        sourceSize: Qt.size(32, 32)
         asynchronous: true
+        cache: true
         opacity: 0.8
         z: 10
     }

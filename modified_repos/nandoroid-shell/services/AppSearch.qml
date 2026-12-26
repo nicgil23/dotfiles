@@ -32,54 +32,73 @@ Singleton {
         "upscayl": "org.upscayl.Upscayl"
     })
 
+    property var _iconExistsCache: ({})
+    property var _guessIconCache: ({})
+
     function iconExists(iconName) {
         if (!iconName) return false;
+        if (root._iconExistsCache.hasOwnProperty(iconName)) {
+            return root._iconExistsCache[iconName];
+        }
+        let exists = false;
         try {
             const path = Quickshell.iconPath(iconName, "image-missing");
-            return !!path && path !== "" && !path.includes("image-missing");
+            exists = !!path && path !== "" && !path.includes("image-missing");
         } catch (e) {
-            return false;
+            exists = false;
         }
+        root._iconExistsCache[iconName] = exists;
+        return exists;
     }
 
     readonly property int _entryCount: DesktopEntries.applications.values.length
+    on_EntryCountChanged: {
+        root._guessIconCache = {};
+    }
 
     function guessIcon(clientClass, initialClass, title) {
-        let dummy = root._entryCount; 
-        
         if (!clientClass && !initialClass && !title) return "application-x-executable";
-        
-        // 1. Normalize all inputs to lowercase once (Better performance)
+
+        // 1. Normalize all inputs to lowercase once
         const lowClass = (clientClass || "").toLowerCase();
         const lowInitial = (initialClass || "").toLowerCase();
         const lowTitle = (title || "").toLowerCase();
+        const cacheKey = `${lowClass}|${lowInitial}|${lowTitle}`;
+        if (root._guessIconCache.hasOwnProperty(cacheKey)) {
+            return root._guessIconCache[cacheKey];
+        }
 
+        const result = _computeIcon(clientClass, initialClass, title, lowClass, lowInitial, lowTitle);
+        root._guessIconCache[cacheKey] = result;
+        return result;
+    }
+
+    function _computeIcon(clientClass, initialClass, title, lowClass, lowInitial, lowTitle) {
         // 2. Precise Desktop Entry Lookup (Using normalized ID)
-        // Some systems store desktop IDs in mixed case, so we try raw first then lower
-        const entry = DesktopEntries.byId(clientClass) || 
+        const entry = DesktopEntries.byId(clientClass) ||
                       DesktopEntries.byId(initialClass) ||
                       DesktopEntries.byId(lowClass) ||
                       DesktopEntries.byId(lowInitial);
-        
+
         if (entry && entry.icon) return entry.icon;
 
-        // 3. Manual Substitutions (Now lightning fast with single lookup)
+        // 3. Manual Substitutions
         if (substitutions[lowClass]) return substitutions[lowClass];
         if (substitutions[lowInitial]) return substitutions[lowInitial];
 
-        // 4. Reverse domain parts (e.g., "org.upscayl.Upscayl" -> "upscayl")
+        // 4. Reverse domain parts
         const parts = lowClass.split('.');
         if (parts.length > 1) {
             const lastPart = parts[parts.length - 1];
             if (iconExists(lastPart)) return lastPart;
         }
 
-        // 5. Common Keywords (Already normalized)
+        // 5. Common Keywords
         if (lowClass.includes("brave") || lowTitle.includes("brave")) {
             if (iconExists("brave-desktop")) return "brave-desktop";
             if (iconExists("brave")) return "brave";
             if (iconExists("brave-browser")) return "brave-browser";
-            return "brave-desktop"; // Fallback to a common name
+            return "brave-desktop";
         }
         if (lowClass.includes("chrome") || lowTitle.includes("chrome")) return "google-chrome";
         if (lowClass.includes("edge") || lowTitle.includes("edge")) return "microsoft-edge";
@@ -93,7 +112,7 @@ Singleton {
         if (iconExists(lowClass)) return lowClass;
         if (iconExists(lowInitial)) return lowInitial;
 
-        // 7. Last resort: Heuristic lookup (Expensive but thorough)
+        // 7. Last resort: Heuristic lookup (Expensive, now memoized)
         const entryAlt = DesktopEntries.heuristicLookup(clientClass || initialClass || title || "");
         if (entryAlt && entryAlt.icon) return entryAlt.icon;
 
