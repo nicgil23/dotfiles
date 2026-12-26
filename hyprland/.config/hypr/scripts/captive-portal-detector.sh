@@ -15,6 +15,8 @@ PROBE_URLS=(
 
 # Estado interno
 NOTIFIED_SSID=""
+LAST_CHECK_TS=0
+PORTAL_URL_CACHE="/tmp/captive_portal_last_url"
 
 get_active_ssid() {
     local ssid
@@ -26,19 +28,32 @@ get_active_ssid() {
 }
 
 get_portal_login_url() {
+    # Reutilizar la última cabecera Location detectada si tiene menos de 30s
+    if [ -s "$PORTAL_URL_CACHE" ]; then
+        local cache_mtime now
+        cache_mtime=$(stat -c '%Y' "$PORTAL_URL_CACHE" 2>/dev/null || echo 0)
+        now=$(date +%s)
+        if (( now - cache_mtime < 30 )); then
+            local cached_url
+            read -r cached_url < "$PORTAL_URL_CACHE"
+            if [ -n "$cached_url" ]; then
+                echo "$cached_url"
+                return 0
+            fi
+        fi
+    fi
+
     local redirect_url=""
     for probe in "${PROBE_URLS[@]}"; do
         redirect_url=$(curl -s -I -m 3 "$probe" 2>/dev/null | grep -i "^location:" | awk '{print $2}' | tr -d '\r\n')
         if [ -n "$redirect_url" ]; then
+            printf '%s\n' "$redirect_url" > "$PORTAL_URL_CACHE"
             echo "$redirect_url"
             return 0
         fi
     done
 
     # Fallback: abrir una petición HTTP pura no-cifrada (neverssl.com).
-    # En una red con portal cautivo (como UCM), el router intercepta esta petición
-    # y la redirige inmediatamente a la pantalla de login.
-    # En una red con internet, muestra un mensaje indicando que ya hay conexión.
     echo "http://neverssl.com"
 }
 
@@ -52,33 +67,46 @@ check_connectivity_state() {
     fi
 
     # 2. Comprobación HTTP en caso de que NetworkManager aún no haya actualizado el estado
-    # Detecta tanto redirecciones (301-308) como portales modernos que devuelven 200 OK con HTML/JS.
-    local ff_resp ff_code ff_body
-    ff_resp=$(curl -s -m 3 -w "\n%{http_code}" "http://detectportal.firefox.com/success.txt" 2>/dev/null)
-    ff_code=$(printf '%s\n' "$ff_resp" | tail -n 1)
-    ff_body=$(printf '%s\n' "$ff_resp" | sed '$d' | tr -d '\r\n')
+    local ff_raw ff_headers ff_code ff_body ff_loc
+    ff_raw=$(curl -s -D - -m 3 -w "\n%{http_code}" "http://detectportal.firefox.com/success.txt" 2>/dev/null)
+    ff_code=$(printf '%s\n' "$ff_raw" | tail -n 1)
+    ff_headers=$(printf '%s\n' "$ff_raw" | sed '/^\r\{0,1\}$/q')
+    ff_body=$(printf '%s\n' "$ff_raw" | sed '1,/^\r\{0,1\}$/d' | sed '$d' | tr -d '\r\n')
 
     if [[ "$ff_code" =~ ^(301|302|303|307|308)$ ]]; then
+        ff_loc=$(printf '%s\n' "$ff_headers" | grep -i "^location:" | head -n 1 | awk '{print $2}' | tr -d '\r\n')
+        [ -n "$ff_loc" ] && printf '%s\n' "$ff_loc" > "$PORTAL_URL_CACHE"
         echo "portal"
         return 0
-    elif [ "$ff_code" = "200" ] && [ -n "$ff_body" ] && [ "$ff_body" != "success" ]; then
+    elif [ "$ff_code" = "200" ] && [ "$ff_body" = "success" ]; then
+        rm -f "$PORTAL_URL_CACHE"
+        echo "full"
+        return 0
+    elif [ "$ff_code" = "200" ] && [ -n "$ff_body" ]; then
         echo "portal"
         return 0
     fi
 
+    # Cortocircuito: si NM indica conectividad plena, evitar sondas redundantes a Arch/Ubuntu
+    if [ "$nm_state" = "full" ]; then
+        rm -f "$PORTAL_URL_CACHE"
+        echo "full"
+        return 0
+    fi
+
     for probe in "${PROBE_URLS[@]:1}"; do
-        local http_code
-        http_code=$(curl -s -o /dev/null -w "%{http_code}" -m 3 "$probe" 2>/dev/null)
-        if [[ "$http_code" =~ ^(301|302|303|307|308)$ ]]; then
+        local p_headers p_code p_loc
+        p_headers=$(curl -s -I -m 3 "$probe" 2>/dev/null)
+        p_code=$(printf '%s\n' "$p_headers" | head -n 1 | awk '{print $2}')
+        if [[ "$p_code" =~ ^(301|302|303|307|308)$ ]]; then
+            p_loc=$(printf '%s\n' "$p_headers" | grep -i "^location:" | head -n 1 | awk '{print $2}' | tr -d '\r\n')
+            [ -n "$p_loc" ] && printf '%s\n' "$p_loc" > "$PORTAL_URL_CACHE"
             echo "portal"
             return 0
         fi
     done
 
-    if [ "$nm_state" = "full" ]; then
-        echo "full"
-        return 0
-    elif [ "$nm_state" = "limited" ]; then
+    if [ "$nm_state" = "limited" ]; then
         echo "limited"
         return 0
     else
@@ -107,14 +135,15 @@ send_portal_notification() {
 handle_portal_detection() {
     local ssid
     ssid=$(get_active_ssid)
+    if [ "$NOTIFIED_SSID" = "$ssid" ]; then
+        return 0
+    fi
+
     local login_url
     login_url=$(get_portal_login_url)
-
-    if [ "$NOTIFIED_SSID" != "$ssid" ]; then
-        NOTIFIED_SSID="$ssid"
-        # Ejecutar en segundo plano para no bloquear el monitor
-        send_portal_notification "$ssid" "$login_url" &
-    fi
+    NOTIFIED_SSID="$ssid"
+    # Ejecutar en segundo plano para no bloquear el monitor
+    send_portal_notification "$ssid" "$login_url" &
 }
 
 run_daemon() {
@@ -127,10 +156,15 @@ run_daemon() {
         handle_portal_detection
     fi
 
-    # Escuchar eventos de cambio en NetworkManager
+    # Escuchar eventos de cambio en NetworkManager (con debounce de 5s)
     nmcli monitor 2>/dev/null | while read -r line; do
-        # Detectar si hay cambios en conectividad o conexión
         if echo "$line" | grep -qE "Connectivity is now 'portal'|in the 'connected' state|connected"; then
+            local now
+            now=$(date +%s)
+            if (( now - LAST_CHECK_TS < 5 )); then
+                continue
+            fi
+            LAST_CHECK_TS=$now
             sleep 2 # Pequeño margen para asignación DHCP/enrutamiento
             local state
             state=$(check_connectivity_state)
@@ -144,6 +178,7 @@ run_daemon() {
             current_state=$(nmcli networking connectivity check 2>/dev/null)
             if [ "$current_state" = "full" ] || [ "$current_state" = "none" ]; then
                 NOTIFIED_SSID=""
+                rm -f "$PORTAL_URL_CACHE"
             fi
         fi
     done

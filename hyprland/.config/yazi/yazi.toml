@@ -21,7 +21,7 @@ wrap            = "no"
 tab_size        = 2
 max_width       = 600
 max_height      = 900
-cache_dir       = ""
+cache_dir       = "~/.cache/yazi"
 image_delay     = 30
 image_filter    = "triangle"
 image_quality   = 75
@@ -155,6 +155,8 @@ preloaders = [
 	{ mime = "application/pdf", run = "pdf" },
 	# E-books
 	{ url = "*.epub", run = "epub" },
+	# Jupyter Notebooks
+	{ url = "*.ipynb", run = "ipynb" },
 	# Font
 	{ mime = "font/*", run = "font" },
 	{ mime = "application/ms-opentype", run = "font" },
@@ -165,6 +167,8 @@ previewers = [
 	{ url = "*.ipynb", run = "ipynb" },
 	# E-books
 	{ url = "*.epub", run = "epub" },
+	# Jupyter Notebooks
+	{ url = "*.ipynb", run = "ipynb" },
 	# Code
 	{ mime = "text/*", run = "code" },
 	{ mime = "application/{mbox,javascript,wine-extension-ini}", run = "code" },

@@ -7,6 +7,7 @@ toggle_hypridle() {
     else
         hypridle &
     fi
+    pkill -RTMIN+8 waybar 2>/dev/null || true
 }
 
 # Función para enviar el estado a Waybar en formato JSON

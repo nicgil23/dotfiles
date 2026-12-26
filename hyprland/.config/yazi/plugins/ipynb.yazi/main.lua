@@ -146,7 +146,16 @@ local function highlight_markdown(line)
 	return highlight_md_inline(line)
 end
 
-function M:peek(job)
+local function cache_url_for(job)
+	return ya.file_cache({ file = job.file, skip = 0 })
+end
+
+function M:preload(job)
+	local cache = cache_url_for(job)
+	if not cache or fs.cha(cache) then
+		return true
+	end
+
 	local child = Command("jq")
 		:arg({ "-r", JQ_FILTER, tostring(job.file.path) })
 		:stdout(Command.PIPED)
@@ -154,23 +163,28 @@ function M:peek(job)
 		:spawn()
 
 	if not child then
-		return require("json"):peek(job)
+		return false
 	end
 
-	local opt = { ansi = true, tab_size = rt.preview.tab_size, wrap = rt.preview.wrap, width = job.area.w }
-	local limit = job.area.h
-	local i, lines = 0, {}
-	local in_code = false
+	local tmp_path = tostring(cache) .. ".tmp"
+	local out_file = io.open(tmp_path, "w")
+	if not out_file then
+		child:start_kill()
+		return false
+	end
 
-	repeat
-		local next, event = child:read_line()
+	local in_code = false
+	local ok = true
+	while true do
+		local next_line, event = child:read_line()
 		if event == 1 then
-			return require("json"):peek(job)
+			ok = false
+			break
 		elseif event ~= 0 then
 			break
 		end
 
-		local raw = next:gsub("\r?\n$", "")
+		local raw = next_line:gsub("\r?\n$", "")
 		local styled
 		if raw:match("^%s*```") then
 			in_code = not in_code
@@ -180,18 +194,50 @@ function M:peek(job)
 		else
 			styled = highlight_markdown(raw) .. "\n"
 		end
+		out_file:write(styled)
+	end
 
-		local wrapped = ui.lines(styled, opt)
+	out_file:close()
+	local status = child:wait()
+	if not ok or not status or not status.success then
+		os.remove(tmp_path)
+		return false
+	end
+
+	os.rename(tmp_path, tostring(cache))
+	return true
+end
+
+function M:peek(job)
+	local cache = cache_url_for(job)
+	local ok = self:preload(job)
+	if not ok or not cache or not fs.cha(cache) then
+		return require("json"):peek(job)
+	end
+
+	local f = io.open(tostring(cache), "r")
+	if not f then
+		return require("json"):peek(job)
+	end
+
+	local opt = { ansi = true, tab_size = rt.preview.tab_size, wrap = rt.preview.wrap, width = job.area.w }
+	local limit = job.area.h
+	local i, lines = 0, {}
+
+	for line in f:lines() do
+		local wrapped = ui.lines(line .. "\n", opt)
 		local from = math.max(1, job.skip - i + 1)
 		local to = math.min(#wrapped, job.skip + limit - i)
-
 		i = i + #wrapped
 		for j = from, to do
 			lines[#lines + 1] = wrapped[j]
 		end
-	until i >= job.skip + limit
+		if i >= job.skip + limit then
+			break
+		end
+	end
+	f:close()
 
-	child:start_kill()
 	if job.skip > 0 and i < job.skip + limit then
 		ya.emit("peek", { math.max(0, i - limit), only_if = job.file.url, upper_bound = true })
 	else

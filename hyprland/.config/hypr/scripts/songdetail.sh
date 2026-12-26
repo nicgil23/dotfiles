@@ -1,9 +1,15 @@
 #!/bin/bash
 
-# Obtenemos el nombre del reproductor activo
-player=$(playerctl metadata --format '{{playerName}}' 2>/dev/null)
+# Una sola llamada D-Bus a playerctl para obtener reproductor + pista
+raw=$(playerctl metadata --format '{{playerName}}|{{title}} - {{artist}}' 2>/dev/null)
+if [ -z "$raw" ]; then
+  echo ""
+  exit 0
+fi
 
-# Asignamos el icono basándonos en el origen
+player="${raw%%|*}"
+song="${raw#*|}"
+
 case "$player" in
 "spotify")
   icon=""
@@ -16,13 +22,4 @@ case "$player" in
   ;;
 esac
 
-# Generamos la salida con el icono detectado
-song_info=$(playerctl metadata --format "$icon  {{title}} - {{artist}}" 2>/dev/null)
-
-# Verificamos si hay algo reproduciéndose para evitar una cadena vacía
-if [ -z "$song_info" ]; then
-  echo ""
-else
-  echo "$song_info"
-fi
-
+echo "$icon  $song"
