@@ -79,21 +79,6 @@ Singleton {
             resultsModel.append(item);
         }
     }
-    Timer {
-        id: lowerTimer
-        interval: 1000
-        repeat: true
-        property int count: 0
-        onTriggered: {
-            Quickshell.execDetached(["hyprctl", "dispatch", HyprlandCompat.dspLower("class:.*wallpaperengine.*")]);
-            count++;
-            if (count > 5) {
-                count = 0;
-                stop();
-            }
-        }
-    }
-
     // --- Persistence Logic ---
 
     Process {
@@ -117,7 +102,9 @@ Singleton {
 
     property var _propsCache: ({})
     readonly property string weThumbsDir: Directories.genericCache + "/nandoroid/we_thumbs"
+    readonly property string stopScript: Quickshell.shellPath("scripts/wallpaper/stop_wallpaperengine.sh")
     property string _currentWeId: ""
+    property string _pendingApplyFolder: ""
 
     Timer {
         id: saveCacheTimer
@@ -318,7 +305,6 @@ print(json.dumps(props))
         
         root.liveFadeRequested();
         root.isApplying = true; // Block auto-pause until screenshot ready
-        stopInternal();
         
         if (Config.ready) {
             Config.options.appearance.background.liveWallpaperPath = cleanPath;
@@ -328,15 +314,30 @@ print(json.dumps(props))
     }
 
     function applyInternal(path) {
-        root.resume();
-        applyTimer.targetFolder = path;
-        applyTimer.start();
+        if (!path) return;
+        let cleanPath = path.toString();
+        if (cleanPath.startsWith("file://")) cleanPath = cleanPath.substring(7);
+        root._pendingApplyFolder = cleanPath;
+        stopInternal(true);
+    }
+
+    Process {
+        id: stopProcess
+        command: [root.stopScript]
+        onExited: {
+            if (root._pendingApplyFolder !== "") {
+                const nextFolder = root._pendingApplyFolder;
+                root._pendingApplyFolder = "";
+                applyTimer.targetFolder = nextFolder;
+                applyTimer.restart();
+            }
+        }
     }
 
     Timer {
         id: applyTimer
         property string targetFolder
-        interval: 500; repeat: false
+        interval: 150; repeat: false
         onTriggered: {
             let monitorName = "eDP-1";
             if (HyprlandData.monitors.length > 0) {
@@ -359,31 +360,18 @@ print(json.dumps(props))
                 "sh", root.weThumbsDir, cachedThumb, sPath
             ]);
             
-            // Batch Hyprland commands to reduce IPC overhead
-            const batchCmd = [
-                HyprlandCompat.rawKeywordStr("layerrule", "'layer:background,linux-wallpaperengine'"),
-                HyprlandCompat.rawKeywordStr("layerrule", "'layer:background,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'workspace -1,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'noanim,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'noinitialfocus,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'pin,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'float,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'size 100% 100%,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'move 0 0,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'nofocus,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'noshadow,class:.*wallpaperengine.*'"),
-                HyprlandCompat.rawKeywordStr("windowrule", "'noblur,class:.*wallpaperengine.*'")
-            ].join(" ; ");
-            
-            Quickshell.execDetached(["hyprctl", "--batch", batchCmd]);
-            
-            // Failsafe: force it to the bottom after it spawns
-            lowerTimer.start();
-            
-            let args = ["linux-wallpaperengine", "--screen-root", monitorName, "--use-gl", "--clamp", "border", "--no-fullscreen-pause"];
-            
-            args.push("--scaling", root.scaling);
-            if (root.noPbo) args.push("--no-pbo");
+            let args = [
+                "linux-wallpaperengine",
+                "--screen-root", monitorName,
+                "--layer", "background",
+                "--clamp", "border",
+                "--scaling", root.scaling
+            ];
+            if (root.autoPause) {
+                args.push("--fullscreen-pause-only-active");
+            } else {
+                args.push("--no-fullscreen-pause");
+            }
             if (root.disableParticles) args.push("--disable-particles");
             if (root.disableParallax) args.push("--disable-parallax");
             if (root.disableMouse) args.push("--disable-mouse");
@@ -404,7 +392,7 @@ print(json.dumps(props))
             matugenWatchTimer.attempts = 0;
             matugenWatchTimer.restart();
             
-            // Failsafe: stop forced running after 8 seconds even if screenshot fails
+            // Failsafe: stop forced running after 65 seconds even if screenshot fails
             applyFinishFailsafe.restart();
         }
     }
@@ -471,13 +459,6 @@ print(json.dumps(wallpapers))
     }
 
     property bool _isIntentionalStop: false
-
-    onIsRunningChanged: {
-        if (isRunning) {
-            lowerTimer.count = 0;
-            lowerTimer.start();
-        }
-    }
 
     Process {
         id: activeProcess
@@ -590,66 +571,40 @@ print(json.dumps(wallpapers))
         }
     }
 
-    function stopInternal() {
-        root.isApplying = false;
+    function stopInternal(keepPending = false) {
+        if (!keepPending) {
+            root._pendingApplyFolder = "";
+            root.isApplying = false;
+        }
+        applyTimer.stop();
         matugenWatchTimer.stop();
         applyFinishFailsafe.stop();
+        root.isPaused = false;
 
         if (activeProcess.running) {
             root._isIntentionalStop = true;
             activeProcess.running = false;
         }
         
-        Quickshell.execDetached(["sh", "-c", "pkill -CONT -f linux-wallpaperengine; pkill -KILL -f linux-wallpaperengine"]);
-        root.isPaused = false;
-    }
-
-    function pause() {
-        if (root.isRunning && !root.isPaused && !root.isApplying) {
-            console.log("[WallpaperEngine] Pausing (SIGSTOP)");
-            Quickshell.execDetached(["pkill", "-STOP", "-f", "linux-wallpaperengine"]);
-            root.isPaused = true;
+        if (!stopProcess.running) {
+            stopProcess.running = true;
         }
     }
 
-    function resume() {
-        if (root.isRunning && root.isPaused) {
-            console.log("[WallpaperEngine] Resuming (SIGCONT)");
-            Quickshell.execDetached(["pkill", "-CONT", "-f", "linux-wallpaperengine"]);
-            root.isPaused = false;
-        }
+    // Defensive cleanup for externally launched linux-wallpaperengine instances
+    function ensureStopped() {
+        Quickshell.execDetached([root.stopScript]);
     }
 
-    function updatePauseState() {
-        if (root.isApplying || !root.autoPause || !root.isRunning || !HyprlandData.activeWorkspace) return;
-        const currentWsId = HyprlandData.activeWorkspace.id;
-        const shellClasses = ["Quickshell", "nandoroid-settings", "nandoroid-monitor", "wayland-dashboard", "waybar", "ags", "fuzzel", "linux-wallpaperengine"];
-        const realWindows = HyprlandData.windowList.filter(win => {
-            return win.workspace.id === currentWsId && !shellClasses.includes(win.class) && win.mapped && win.class !== ""; 
-        });
-        if (realWindows.length > 0) root.pause();
-        else root.resume();
-    }
-
-    Timer { id: pauseDebounceTimer; interval: 500; repeat: false; onTriggered: updatePauseState() }
-
-    Connections {
-        target: HyprlandData; enabled: root.autoPause && root.isRunning
-        function onWindowListChanged() { pauseDebounceTimer.restart(); }
-        function onActiveWindowChanged() { pauseDebounceTimer.restart(); }
-    }
+    // SIGSTOP/SIGCONT pausing removed: freezing an active Wayland/OpenGL/PipeWire client
+    // leaves VRAM/DMA-BUF buffers pinned and causes PipeWire xruns on AMD Barcelo.
+    // Native fullscreen pausing is handled by linux-wallpaperengine (--fullscreen-pause-only-active).
+    function pause() {}
+    function resume() {}
+    function updatePauseState() {}
 
     Connections {
         target: Config; function onReadyChanged() { if (Config.ready) root.loadCache(); }
-    }
-
-    Connections {
-        target: Session; ignoreUnknownSignals: true
-        function onLockedChanged() {
-            if (Session.locked) {
-                if (Config.ready && Config.options.lock && Config.options.lock.useSeparateWallpaper) root.pause();
-            } else pauseDebounceTimer.restart();
-        }
     }
 
     Process {
@@ -660,6 +615,15 @@ print(json.dumps(wallpapers))
     Component.onCompleted: { if (Config.ready) root.loadCache(); }
 
     Component.onDestruction: {
-        root.stopInternal();
+        root._pendingApplyFolder = "";
+        root.isApplying = false;
+        applyTimer.stop();
+        matugenWatchTimer.stop();
+        applyFinishFailsafe.stop();
+        if (activeProcess.running) {
+            root._isIntentionalStop = true;
+            activeProcess.running = false;
+        }
+        Quickshell.execDetached([root.stopScript]);
     }
 }

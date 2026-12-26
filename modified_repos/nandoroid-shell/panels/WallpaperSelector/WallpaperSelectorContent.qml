@@ -1582,7 +1582,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Auto-Pause (Windows)"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: "Auto-Pause (Fullscreen)"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.autoPause : true
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.autoPause = !checked
@@ -1613,15 +1613,6 @@ Item {
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.disableMouse : false
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.disableMouse = !checked
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StyledText { text: "Disable PBO (Texture Fix)"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
-                        AndroidToggle {
-                            checked: Config.ready ? Config.options.wallpaperEngine.noPbo : true
-                            onToggled: if (Config.ready) Config.options.wallpaperEngine.noPbo = !checked
                         }
                     }
                 }
