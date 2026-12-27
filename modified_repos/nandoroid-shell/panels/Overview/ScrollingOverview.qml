@@ -113,10 +113,20 @@ Rectangle {
     height: implicitHeight
     implicitWidth: mainLayout.implicitWidth + 28 * Appearance.effectiveScale
     implicitHeight: mainLayout.implicitHeight + 28 * Appearance.effectiveScale
-    color: Appearance.colors.colLayer0
-    radius: Appearance.rounding.panel
-    border.width: Math.max(1, 1 * Appearance.effectiveScale)
-    border.color: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onSurface, 0.12)
+    color: "transparent"
+
+    StyledRectangularShadow {
+        target: scrollingOverviewBg
+        radius: scrollingOverviewBg.radius
+
+    }
+
+    Rectangle {
+        id: scrollingOverviewBg
+        anchors.fill: parent
+        color: Appearance.m3colors.m3surfaceContainerLow
+        radius: Appearance.rounding.panel
+    }
 
     function getWorkspaceAtY(globalY) {
         if (!workspaceFlickable) return -1;
@@ -150,7 +160,7 @@ Rectangle {
                 MaterialSymbol { Layout.alignment: Qt.AlignVCenter; text: "search"; iconSize: 16 * Appearance.effectiveScale; color: Appearance.m3colors.m3onSurfaceVariant }
                 TextInput {
                     id: searchInput; Layout.fillWidth: true; Layout.alignment: Qt.AlignVCenter; font.pixelSize: Math.round(13 * Appearance.effectiveScale); color: Appearance.m3colors.m3onSurface; focus: GlobalStates.overviewOpen
-                    Text { text: "Search active windows..."; visible: !searchInput.text; color: Appearance.m3colors.m3onSurfaceVariant; opacity: 0.6; font: searchInput.font }
+                    Text { text: I18nService.tr("Search active windows..."); visible: !searchInput.text; color: Appearance.m3colors.m3onSurfaceVariant; opacity: 0.6; font: searchInput.font }
                     onTextChanged: scrollingOverviewRoot.searchQuery = text
                     onAccepted: scrollingOverviewRoot.navigateToSelectedWindow()
                     Text {
@@ -159,11 +169,19 @@ Rectangle {
                         font: searchInput.font; color: scrollingOverviewRoot.matchingWindows.length > 0 ? Appearance.colors.colPrimary : Appearance.m3colors.m3error; opacity: 0.8
                     }
                     Keys.onPressed: (event) => {
+                        // Absolute workspace dispatch: relative r+1/r-1 is a
+                        // no-op on the last workspace (typically an empty one)
                         if (event.key === Qt.Key_Tab || event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
-                            if (searchInput.text === "") Hyprland.dispatch(HyprlandCompat.dspWorkspace("r+1")); else scrollingOverviewRoot.selectNextMatch();
+                            if (searchInput.text === "") {
+                                const next = (Hyprland.focusedWorkspace?.id ?? 1) + 1;
+                                Hyprland.dispatch(HyprlandCompat.dspWorkspace(String(next)));
+                            } else scrollingOverviewRoot.selectNextMatch();
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Backtab || event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
-                            if (searchInput.text === "") Hyprland.dispatch(HyprlandCompat.dspWorkspace("r-1")); else scrollingOverviewRoot.selectPrevMatch();
+                            if (searchInput.text === "") {
+                                const prev = (Hyprland.focusedWorkspace?.id ?? 1) - 1;
+                                if (prev >= 1) Hyprland.dispatch(HyprlandCompat.dspWorkspace(String(prev)));
+                            } else scrollingOverviewRoot.selectPrevMatch();
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Escape) {
                             if (searchInput.text !== "") searchInput.text = ""; else GlobalStates.closeAllPanels();
@@ -173,6 +191,10 @@ Rectangle {
                     Timer { id: searchFocusTimer; interval: 50; repeat: false; onTriggered: searchInput.forceActiveFocus() }
                     Component.onCompleted: { if (GlobalStates.overviewOpen) searchFocusTimer.start(); }
                     Connections { target: GlobalStates; function onOverviewOpenChanged() { if (GlobalStates.overviewOpen) { HyprlandData.updateAll(); searchInput.text = ""; searchInput.focus = true; searchFocusTimer.start(); Qt.callLater(() => searchInput.forceActiveFocus()); } } }
+                    // Re-acquire keyboard focus after workspace switches: moving
+                    // to an empty workspace leaves the OnDemand layer surface
+                    // without a keyboard grab, killing arrow navigation
+                    Connections { target: Hyprland; function onFocusedWorkspaceChanged() { if (GlobalStates.overviewOpen) searchFocusTimer.start(); } }
                 }
             }
         }

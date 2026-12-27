@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import "../../core"
 import "../../widgets"
+import "../../widgets/visualizer"
 import "../../services"
 import "../../core/functions" as Functions
 import QtQuick
@@ -221,15 +222,25 @@ MouseArea {
         if (_cavaActive) CavaService.refCount--;
     }
 
-    // ── Lockscreen Audio Visualizer (WaveVisualizer) ──
-    WaveVisualizer {
+    // ── Lockscreen Audio Visualizer (DesktopVisualizer) ──
+    DesktopVisualizer {
         id: lockWave
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: parent.height * 0.4
+        height: {
+            const style = (Config.ready && Config.options.lock) ? (Config.options.lock.cavaStyle || "wave") : "wave";
+            if (style === "wave" || style === "bars") return parent.height * 0.4;
+            const h = (Config.ready && Config.options.lock) ? (Config.options.lock.cavaHeight || 260) : 260;
+            return Math.min(parent.height * 0.65, h * Appearance.effectiveScale);
+        }
         z: -1
-        color: Appearance.colors.colPrimary
+        isLockscreen: true
+        style: (Config.ready && Config.options.lock) ? (Config.options.lock.cavaStyle || "wave") : "wave"
+        sensitivity: (Config.ready && Config.options.lock) ? (Config.options.lock.cavaSensitivity || 1) : 1
+        bandHeight: (Config.ready && Config.options.lock) ? (Config.options.lock.cavaHeight || 260) : 260
+        colorSource: (Config.ready && Config.options.lock) ? (Config.options.lock.cavaColorSource || "theme") : "theme"
+        baseColor: Appearance.colors.colPrimary
         opacityMultiplier: (Config.ready && Config.options.lock) ? Config.options.lock.cavaOpacity : 0.15
         opacity: root.shouldVisualize ? 1.0 : 0.0
         visible: opacity > 0

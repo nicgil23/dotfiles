@@ -73,6 +73,12 @@ Scope {
                 readonly property real dockHeight: 56 * Appearance.effectiveScale
                 readonly property real dockScale: (Config.ready && Config.options.dock ? Config.options.dock.scale : 1.0) * Appearance.effectiveScale
                 readonly property int bgStyle: Config.ready && Config.options.dock ? Config.options.dock.backgroundStyle : 1
+                readonly property bool useAttachedCorners: {
+                    if (!Config.ready || !Config.options.dock) return true;
+                    if (Config.options.dock.attachedRoundCorner !== undefined) return Config.options.dock.attachedRoundCorner;
+                    return (Config.options.dock.attachedCornerRadius ?? 18) > 0;
+                }
+                readonly property bool showAttachedCorners: bgStyle === 2 && useAttachedCorners
                 implicitWidth: modelData.width
                 // Provide exact height for the dock container and its shadow margin
                 implicitHeight: Math.ceil((dockHeight * (dockScale / Appearance.effectiveScale)) + 24 * Appearance.effectiveScale)
@@ -174,6 +180,29 @@ Scope {
                             // MD3 Outline Style
                             border.width: dockWindow.bgStyle !== 0 ? Math.max(1, 1 * Appearance.effectiveScale) : 0
                             border.color: Appearance.colors.colLayer0Border ?? Functions.ColorUtils.applyAlpha(Appearance.colors.colOnLayer0, 0.12)
+
+                            RoundCorner {
+                                id: attachedLeftCorner
+                                anchors.bottom: parent.bottom
+                                anchors.right: parent.left
+                                anchors.rightMargin: -1 * Appearance.effectiveScale
+                                implicitSize: 24 * Appearance.effectiveScale
+                                color: dockVisualRect.color
+                                corner: RoundCorner.CornerEnum.BottomRight
+                                visible: dockWindow.showAttachedCorners && dockVisualRect.opacity > 0
+                                opacity: dockVisualRect.opacity
+                            }
+                            RoundCorner {
+                                id: attachedRightCorner
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.right
+                                anchors.leftMargin: -1 * Appearance.effectiveScale
+                                implicitSize: 24 * Appearance.effectiveScale
+                                color: dockVisualRect.color
+                                corner: RoundCorner.CornerEnum.BottomLeft
+                                visible: dockWindow.showAttachedCorners && dockVisualRect.opacity > 0
+                                opacity: dockVisualRect.opacity
+                            }
 
                             StyledRectangularShadow {
                                 target: dockVisualRect

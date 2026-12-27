@@ -9,6 +9,7 @@ import "../../core"
 import "../../core/functions" as Functions
 import "../../services"
 import "../../widgets"
+import "../../widgets"
 
 Item {
     id: root
@@ -193,10 +194,9 @@ Item {
         anchors.centerIn: parent
         width: iconSize
         height: iconSize
-        source: !windowPreview.hasContent ? Quickshell.iconPath(root.iconPath, "application-x-executable") : ""
-        sourceSize: Qt.size(64, 64)
+        source: Quickshell.iconPath(root.iconPath, "application-x-executable")
+        sourceSize: Qt.size(iconSize, iconSize)
         asynchronous: true
-        cache: true
         visible: !windowPreview.hasContent
         z: 0
     }
@@ -242,10 +242,9 @@ Item {
         anchors.margins: 4 * Appearance.effectiveScale
         width: 16 * Appearance.effectiveScale
         height: 16 * Appearance.effectiveScale
-        source: (windowPreview.hasContent && !root.compactMode) ? Quickshell.iconPath(root.iconPath, "application-x-executable") : ""
-        sourceSize: Qt.size(32, 32)
+        source: Quickshell.iconPath(root.iconPath, "application-x-executable")
+        sourceSize: Qt.size(16 * Appearance.effectiveScale, 16 * Appearance.effectiveScale)
         asynchronous: true
-        cache: true
         opacity: 0.8
         z: 10
     }
@@ -396,28 +395,12 @@ Item {
     }
 
     // Tooltip
-    ToolTip {
+    StyledToolTip {
         id: windowTooltip
-        visible: dragArea.containsMouse && !root.Drag.active && root.windowData
-        delay: 300
-        padding: 8 * Appearance.effectiveScale
+        alternativeVisibleCondition: dragArea.containsMouse && !root.Drag.active && root.windowData
+        nowrap: true
         y: -height - 8 * Appearance.effectiveScale
         x: (parent.width - width) / 2
         text: `${root.windowData?.title || ""}\n[${root.windowData?.class || ""}]${root.windowData?.xwayland ? " [XWayland]" : ""}`
-
-        contentItem: StyledText {
-            text: windowTooltip.text
-            color: Appearance.m3colors.m3onSurface
-            font.pixelSize: Appearance.font.pixelSize.smaller
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.NoWrap
-        }
-
-        background: Rectangle {
-            color: Appearance.m3colors.m3surfaceContainerHigh
-            radius: 8 * Appearance.effectiveScale
-            border.color: Appearance.m3colors.m3outlineVariant
-            border.width: Math.max(1, 1 * Appearance.effectiveScale)
-        }
     }
 }

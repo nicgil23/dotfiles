@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import "../../core"
 import "../../services"
 import "../../widgets"
+import "../../widgets/visualizer"
 import "../../widgets/widgetCanvas"
 import QtQuick
 import Quickshell
@@ -199,14 +200,23 @@ Variants {
             onReleased: { isDragging = false; }
         }
 
-        WaveVisualizer {
+        DesktopVisualizer {
             id: desktopWave
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            height: parent.height * 0.4
+            height: {
+                const style = Config.ready ? (Config.options.appearance.background.cavaStyle || "wave") : "wave";
+                if (style === "wave" || style === "bars") return parent.height * 0.4;
+                const h = Config.ready ? (Config.options.appearance.background.cavaHeight || 260) : 260;
+                return Math.min(parent.height * 0.65, h * Appearance.effectiveScale);
+            }
             z: 5
-            color: Appearance.m3colors.m3primary
+            style: Config.ready ? (Config.options.appearance.background.cavaStyle || "wave") : "wave"
+            sensitivity: Config.ready ? (Config.options.appearance.background.cavaSensitivity || 1) : 1
+            bandHeight: Config.ready ? (Config.options.appearance.background.cavaHeight || 260) : 260
+            colorSource: Config.ready ? (Config.options.appearance.background.cavaColorSource || "theme") : "theme"
+            baseColor: Appearance.m3colors.m3primary
             opacityMultiplier: Config.options.appearance.background.cavaOpacity
             opacity: widgetRoot._showVisualizer ? 1.0 : 0
             visible: opacity > 0
@@ -497,6 +507,39 @@ Variants {
                     interactive: !currencyWidgetWrapper.dragging
                 }
             }
+
+            AbstractWidget {
+                id: githubWidgetWrapper
+                z: 10
+                width: desktopGithubWidgetItem.width
+                height: desktopGithubWidgetItem.height
+                gridSize: 12
+                configObject: Config.ready ? Config.options.appearance.githubWidget : null
+                visible: Config.ready && Config.options.appearance.githubWidget.showOnDesktop && !GlobalStates.screenLocked
+                opacity: visible ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 300 } }
+
+                property string childId: "githubWidgetWrapper"
+
+                x: Config.ready && Config.options.appearance.githubWidget.desktopX !== -1 ? Config.options.appearance.githubWidget.desktopX : 64
+                y: Config.ready && Config.options.appearance.githubWidget.desktopY !== -1 ? Config.options.appearance.githubWidget.desktopY : 660
+
+                onDragFinished: (newX, newY) => {
+                    if (Config.ready) {
+                        Config.options.appearance.githubWidget.desktopX = newX;
+                        Config.options.appearance.githubWidget.desktopY = newY;
+                    }
+                }
+
+                onRequestContextMenu: (reqX, reqY) => {
+                    desktopContextMenu.openAt(reqX, reqY, Config.options.appearance.githubWidget, "GitHub", "GitHub");
+                }
+
+                DesktopGithubWidget {
+                    id: desktopGithubWidgetItem
+                    interactive: !githubWidgetWrapper.dragging
+                }
+            }
         }
 
         Timer {
@@ -561,6 +604,22 @@ Variants {
                 widgetConfig = Config.options.appearance.weatherWidget;
                 widgetTitle = "Weather";
                 widgetKeyword = "Weather";
+            }
+            // Check if currency widget is clicked
+            else if (currencyWidgetWrapper && currencyWidgetWrapper.visible &&
+                     x >= currencyWidgetWrapper.x && x <= currencyWidgetWrapper.x + currencyWidgetWrapper.width &&
+                     y >= currencyWidgetWrapper.y && y <= currencyWidgetWrapper.y + currencyWidgetWrapper.height) {
+                widgetConfig = Config.options.appearance.currencyWidget;
+                widgetTitle = "Currency";
+                widgetKeyword = "Currency";
+            }
+            // Check if github widget is clicked
+            else if (githubWidgetWrapper && githubWidgetWrapper.visible &&
+                     x >= githubWidgetWrapper.x && x <= githubWidgetWrapper.x + githubWidgetWrapper.width &&
+                     y >= githubWidgetWrapper.y && y <= githubWidgetWrapper.y + githubWidgetWrapper.height) {
+                widgetConfig = Config.options.appearance.githubWidget;
+                widgetTitle = "GitHub";
+                widgetKeyword = "GitHub";
             }
 
             desktopContextMenu.close();

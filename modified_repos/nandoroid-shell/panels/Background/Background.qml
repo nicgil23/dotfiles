@@ -37,21 +37,25 @@ Variants {
         // Window level transparency is ALWAYS ON for stability.
         color: "transparent"
 
+        readonly property bool liveActive: WallpaperEngineService.active || MpvpaperService.active
+
         // Base background color (only visible when live wallpaper is OFF)
         Rectangle {
             id: baseColor
             anchors.fill: parent
             color: Appearance.colors.colLayer0
             z: -1
-            visible: !WallpaperEngineService.active
+            visible: !bgRoot.liveActive
         }
 
         readonly property string desktopPath: (Config.ready && Config.options.appearance && Config.options.appearance.background && Config.options.appearance.background.wallpaperPath) ? Config.options.appearance.background.wallpaperPath : ""
         readonly property string lockPath: Config.options.lock.useSeparateWallpaper && Config.options.lock.wallpaperPath ? Config.options.lock.wallpaperPath : ""
         property string currentPath: GlobalStates.screenLocked && lockPath ? lockPath : desktopPath
         
-        readonly property string selectedTransition: (Config.ready && Config.options && Config.options.appearance && Config.options.appearance.background && Config.options.appearance.background.transition) ? Config.options.appearance.background.transition : "random"
-        property var shaderList: ["circlePit", "circleSelect", "magic", "Doom", "Peel", "transition", "pixelate", "stripes", "circle"]
+        readonly property string selectedTransition: (Config.ready && Config.options && Config.options.appearance && Config.options.appearance.background)
+            ? (Config.options.appearance.background.transition || Config.options.appearance.background.wallpaperTransition || "random")
+            : "random"
+        property var shaderList: ["materialshape", "circlePit", "circleSelect", "magic", "Doom", "Peel", "transition", "pixelate", "stripes", "circle", "crt", "dissolve", "glitch", "ripple", "shatter"]
         property string currentShader: "pixelate"
         property real transitionProgress: 1.0
 
@@ -75,7 +79,7 @@ Variants {
             wallpaper.source = currentPath;
 
             var sel = bgRoot.selectedTransition;
-            var validKeys = ["Doom", "Peel", "circle", "circlePit", "circleSelect", "magic", "pixelate", "stripes", "transition", "sweep", "expand"];
+            var validKeys = ["materialshape", "Doom", "Peel", "circle", "circlePit", "circleSelect", "magic", "pixelate", "stripes", "transition", "sweep", "expand", "crt", "dissolve", "glitch", "ripple", "shatter"];
             
             if (validKeys.includes(sel)) {
                 currentShader = sel;
@@ -87,6 +91,10 @@ Variants {
                 var validPool = poolArr.filter(function(k) { return validKeys.includes(k); });
                 if (validPool.length === 0) validPool = validKeys;
                 currentShader = validPool[Math.floor(Math.random() * validPool.length)];
+            }
+
+            if (currentShader === "materialshape") {
+                materialShapeTransition.pickRandomShape();
             }
 
             transitionProgress = 0.0;
@@ -162,7 +170,7 @@ Variants {
             id: staticWallpaperContainer
             anchors.fill: parent
             z: 1
-            opacity: WallpaperEngineService.active ? 0 : 1
+            opacity: bgRoot.liveActive && !(GlobalStates.screenLocked && bgRoot.lockPath !== "") ? 0 : 1
             Behavior on opacity {
                 NumberAnimation { duration: 600; easing.type: Easing.InOutCubic }
             }
@@ -199,17 +207,36 @@ Variants {
             ShaderEffect {
                 id: transitionEffect
                 anchors.fill: parent
-                visible: (bgRoot.currentShader !== "sweep" && bgRoot.currentShader !== "expand") && (bgRoot.transitionProgress < 1.0)
+                visible: (bgRoot.currentShader !== "sweep" && bgRoot.currentShader !== "expand" && bgRoot.currentShader !== "materialshape") && (bgRoot.transitionProgress < 1.0)
                 property var fromImage: previousWallpaper
                 property var toImage: wallpaper
+                property var source1: previousWallpaper
+                property var source2: wallpaper
+                property real time: 0.0
                 property real progress: bgRoot.transitionProgress
                 property real aspectX: width / height
                 property real aspectY: 1.0
                 property vector2d aspectRatio: Qt.vector2d(aspectX, aspectY)
                 property vector2d origin: Qt.vector2d(0.5, 0.5)
-                fragmentShader: (bgRoot.currentShader !== "sweep" && bgRoot.currentShader !== "expand")
+                fragmentShader: (bgRoot.currentShader !== "sweep" && bgRoot.currentShader !== "expand" && bgRoot.currentShader !== "materialshape")
                     ? Qt.resolvedUrl(`shaders/${bgRoot.currentShader}.frag.qsb`)
                     : ""
+
+                Timer {
+                    interval: 16
+                    repeat: true
+                    running: transitionEffect.visible
+                    onTriggered: transitionEffect.time += interval / 1000.0
+                }
+                onVisibleChanged: if (!visible) transitionEffect.time = 0.0
+            }
+
+            MaterialShapeTransition {
+                id: materialShapeTransition
+                anchors.fill: parent
+                sourceItem: wallpaper
+                active: bgRoot.currentShader === "materialshape"
+                progress: bgRoot.transitionProgress
             }
 
             // Real Horizontal Sweep (Left-to-Right Wipe)
