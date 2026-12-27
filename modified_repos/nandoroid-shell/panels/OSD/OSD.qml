@@ -38,10 +38,31 @@ Scope {
         { id: "microphone",     sourceUrl: "indicators/MicrophoneIndicator.qml" },
     ]
 
+    readonly property bool isPcIslandActive: Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "pcIsland"
+    readonly property bool hasFullscreen: HyprlandData.fullscreenActive
+
     function triggerOsd() {
         if (!root.ready) return;
+        // Bridge to PcIsland when active, otherwise float. Bridging also
+        // covers lockscreen since the lock pill renders the island OSD.
+        if (root.isPcIslandActive && !root.hasFullscreen) {
+            osdLoader.active = false;
+            osdTimeout.stop();
+            GlobalStates.osdIndicatorType = root.currentIndicator
+            GlobalStates.osdVolumeOpen = true
+            pcIslandOsdTimer.restart()
+            return
+        }
+        pcIslandOsdTimer.stop();
+        GlobalStates.osdVolumeOpen = false;
         osdLoader.active = true;
         osdTimeout.restart();
+    }
+
+    Timer {
+        id: pcIslandOsdTimer
+        interval: (Config.options.osd && Config.options.osd.timeout) ? Config.options.osd.timeout : 2000
+        onTriggered: GlobalStates.osdVolumeOpen = false
     }
 
     Timer {
@@ -140,12 +161,16 @@ Scope {
             id: osdRoot
             color: "transparent"
 
+            // While locked, show at the top (below the lock statusbar) so it
+            // doesn't overlap the lock screen's bottom island.
             anchors {
-                bottom: true
+                bottom: !GlobalStates.screenLocked
+                top: GlobalStates.screenLocked
             }
             
             margins {
-                bottom: 80 * Appearance.effectiveScale // Android 16 style bottom margin (elevated)
+                bottom: GlobalStates.screenLocked ? 0 : 80 * Appearance.effectiveScale // Android 16 style bottom margin (elevated)
+                top: GlobalStates.screenLocked ? Appearance.sizes.statusBarHeightCurrent + 12 * Appearance.effectiveScale : 0
             }
 
             // Sync screen with Hyprland focus

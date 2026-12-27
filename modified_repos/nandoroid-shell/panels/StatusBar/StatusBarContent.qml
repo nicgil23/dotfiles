@@ -7,6 +7,7 @@ import "../../core"
 import "../../core/functions" as Functions
 import "../../services"
 import "../../widgets"
+import "PcDynamicIsland" as PcDynamicIsland
 
 /**
  * Status bar content layout with Android-style gradient.
@@ -19,25 +20,39 @@ Item {
     property int monitorIndex: 0
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(root.QsWindow.window ? root.QsWindow.window.screen : null)
 
+    readonly property bool isPcIsland: Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "pcIsland"
     readonly property bool isCentered: (Config.ready && Config.options.statusBar) ? Config.options.statusBar.layoutStyle === "centered" : false
     readonly property real centeredWidth: (Config.ready && Config.options.statusBar) ? Config.options.statusBar.centeredWidth * Appearance.effectiveScale : 1200 * Appearance.effectiveScale
     
     // Dynamic background detection for color switching
     readonly property int bgStyle: (Config.ready && Config.options.statusBar) ? (Config.options.statusBar.backgroundStyle ?? 0) : 0
+    readonly property bool isFull: bgStyle === 1
+    readonly property bool isHug: bgStyle === 2
+    readonly property bool isAdaptive: bgStyle === 3
     readonly property int activeWorkspaceId: monitor?.activeWorkspace?.id ?? -1
     readonly property bool hasTiledWindows: {
-        if (bgStyle !== 2 || activeWorkspaceId === -1) return false;
-        return HyprlandData.windowList.some(w => 
-            w.workspace.id === activeWorkspaceId && 
-            !w.floating && 
+        if (!isAdaptive || activeWorkspaceId === -1) return false;
+        return HyprlandData.windowList.some(w =>
+            w.workspace.id === activeWorkspaceId &&
+            !w.floating &&
             w.monitor === monitorIndex
         );
     }
-    readonly property bool showBackground: bgStyle === 1 || (bgStyle === 2 && hasTiledWindows)
+    readonly property bool showBackground: isFull || (isHug && !isCentered) || (isAdaptive && hasTiledWindows)
+    readonly property real hugOutward: Appearance.rounding.screenRounding
+    readonly property bool centerIsClock: (Config.ready && Config.options.statusBar) ? ((Config.options.statusBar.centerModule ?? "clock") === "clock") : true
+    // Equal-width side boxes (M3 sidePillWidth pattern): time/date widths
+    // differ, so without this the hug content sits off-center and one side
+    // gap gets eaten by half the width difference.
+    readonly property real centerSideTextWidth: Math.max(centerTimeText.implicitWidth, centerDateText.implicitWidth)
+    // Side pads follow the text bottom gap ((hugH - textH) / 2) so
+    // left/right always equal bottom/top at any bar height or font size.
+    readonly property real centerHugSidePad: (root.height - centerTimeText.implicitHeight) / 2
 
-    // Selection of the final color based on actual visibility
     property color contentColor: showBackground ? Appearance.m3colors.m3onSurface : Appearance.colors.colStatusBarText
     property color subtextColor: showBackground ? Appearance.m3colors.m3onSurfaceVariant : Appearance.colors.colStatusBarSubtext
+    property color centerContentColor: (isFull || (isAdaptive && hasTiledWindows)) ? Appearance.m3colors.m3onSurface : Appearance.colors.colStatusBarText
+    property color centerSubtextColor: (isFull || (isAdaptive && hasTiledWindows)) ? Appearance.m3colors.m3onSurfaceVariant : Appearance.colors.colStatusBarSubtext
 
     Behavior on contentColor { ColorAnimation { duration: 300 } }
     Behavior on subtextColor { ColorAnimation { duration: 300 } }
@@ -81,13 +96,6 @@ Item {
     }}
 
     Component { id: netSpeedComponent; NetworkSpeedMeter {
-        visible: true
-        Layout.alignment: Qt.AlignVCenter
-        color: root.contentColor
-        subtextColor: root.subtextColor
-    }}
-
-    Component { id: windowLayoutComponent; WindowLayoutIndicator {
         Layout.alignment: Qt.AlignVCenter
         color: root.contentColor
         subtextColor: root.subtextColor
@@ -98,6 +106,10 @@ Item {
     }}
 
     Component { id: vpnKeyComponent; Item { visible: false; implicitWidth: 0; implicitHeight: 0 } }
+
+    Component { id: windowLayoutComponent; WindowLayoutIndicator {
+        color: root.contentColor
+    } }
 
     Component { id: batteryComponent; BatteryIndicator {
         visible: Battery.available
@@ -127,25 +139,13 @@ Item {
                 color: root.contentColor
             }
 
-            Rectangle {
-                visible: (Config.ready && Config.options.notifications ? Config.options.notifications.counterStyle : "counter") === "counter"
+            StyledBadge {
+                visible: Notifications.unread > 0 && ((Config.ready && Config.options.notifications ? Config.options.notifications.counterStyle : "counter") === "counter")
                 anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.topMargin: -2 * Appearance.effectiveScale
-                anchors.rightMargin: -2 * Appearance.effectiveScale
-                width: Math.max(12 * Appearance.effectiveScale, badgeTextRight.implicitWidth + 4 * Appearance.effectiveScale)
-                height: 12 * Appearance.effectiveScale
-                radius: 6 * Appearance.effectiveScale
-                color: root.contentColor
-
-                StyledText {
-                    id: badgeTextRight
-                    anchors.centerIn: parent
-                    text: Notifications.unread > 99 ? "99+" : Notifications.unread.toString()
-                    font.pixelSize: Math.round(8 * Appearance.effectiveScale)
-                    font.weight: Font.DemiBold
-                    color: showBackground ? Appearance.m3colors.m3surface : (Appearance.colors.resolvedStatusBarDarkText ? "#F5F5F5" : "#1E1E1E")
-                }
+                anchors.left: parent.right
+                anchors.topMargin: -4 * Appearance.effectiveScale
+                anchors.leftMargin: -12 * Appearance.effectiveScale
+                count: Notifications.unread
             }
         }
 
@@ -169,12 +169,9 @@ Item {
 
         MaterialSymbol {
             visible: {
-                if (!Config.ready || !Config.options.statusBar) return true;
-                let show = Config.options.statusBar.showVolumeIndicator ?? true;
-                if (!show) return false;
+                if (!(Config.ready && Config.options.statusBar ? (Config.options.statusBar.showVolumeIndicator ?? true) : true)) return false;
                 let mode = Config.options.statusBar.volumeIndicatorMode ?? "mutedOnly";
-                if (mode === "mutedOnly") return Audio.muted || Audio.volume === 0;
-                return true;
+                return mode === "always" || Audio.muted || Audio.volume === 0;
             }
             text: Audio.muted || Audio.volume === 0 ? "volume_off" : (Audio.volume > 0.3 ? "volume_up" : "volume_down")
             iconSize: 16 * Appearance.effectiveScale
@@ -182,11 +179,12 @@ Item {
             color: root.contentColor
         }
 
-        MaterialSymbol {
-            text: Network.materialSymbol
+        NetworkIcon {
+            overrideBackground: Network.materialSymbolBackground
+            overrideForeground: Network.materialSymbol
             iconSize: 16 * Appearance.effectiveScale
-            fill: 1
             color: root.contentColor
+            Layout.alignment: Qt.AlignVCenter
         }
 
         RowLayout {
@@ -226,10 +224,17 @@ Item {
 
         StyledText {
             text: DateTime.currentDate + " • " + DateTime.currentTime
+            font.family: Appearance.font.family.numbers
             font.pixelSize: Appearance.font.pixelSize.small
             font.weight: Font.Medium
             color: root.contentColor
         }
+    }}
+
+    Component { id: workspaceIndicatorComponent; WorkspaceIndicator {
+        Layout.alignment: Qt.AlignVCenter
+        monitor: root.monitor
+        forcedStyle: "unified"
     }}
 
     Component { id: distroIconComponent; Item {
@@ -272,25 +277,13 @@ Item {
                 color: root.contentColor
             }
 
-            Rectangle {
-                visible: (Config.ready && Config.options.notifications ? Config.options.notifications.counterStyle : "counter") === "counter"
+            StyledBadge {
+                visible: Notifications.unread > 0 && ((Config.ready && Config.options.notifications ? Config.options.notifications.counterStyle : "counter") === "counter")
                 anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.topMargin: -2 * Appearance.effectiveScale
-                anchors.rightMargin: -2 * Appearance.effectiveScale
-                width: Math.max(12 * Appearance.effectiveScale, badgeText.implicitWidth + 4 * Appearance.effectiveScale)
-                height: 12 * Appearance.effectiveScale
-                radius: 6 * Appearance.effectiveScale
-                color: root.contentColor
-
-                StyledText {
-                    id: badgeText
-                    anchors.centerIn: parent
-                    text: Notifications.unread > 99 ? "99+" : Notifications.unread.toString()
-                    font.pixelSize: Math.round(8 * Appearance.effectiveScale)
-                    font.weight: Font.DemiBold
-                    color: showBackground ? Appearance.m3colors.m3surface : (Appearance.colors.resolvedStatusBarDarkText ? "#F5F5F5" : "#1E1E1E")
-                }
+                anchors.left: parent.right
+                anchors.topMargin: -4 * Appearance.effectiveScale
+                anchors.leftMargin: -12 * Appearance.effectiveScale
+                count: Notifications.unread
             }
         }
     }}
@@ -324,7 +317,6 @@ Item {
     function getModuleComponent(name) {
         switch (name) {
             case "distroIcon": return distroIconComponent;
-            case "windowLayout": return windowLayoutComponent;
             case "activeWindow": return activeWindowComponent;
             case "systemMonitor": return sysMonComponent;
             case "networkSpeed": return netSpeedComponent;
@@ -333,8 +325,18 @@ Item {
             case "battery": return batteryComponent;
             case "statusIconsGroup": return statusIconsGroupComponent;
             case "clock": return clockComponent;
+            case "workspaceIndicator": return workspaceIndicatorComponent;
+            case "windowLayout": return windowLayoutComponent;
             default: return null;
         }
+    }
+
+    function isModuleVisible(name) {
+        if (name === "sysTray") return SystemTray.items.values.length > 0;
+        if (name === "vpnWarpKey") return false;
+        if (name === "battery") return Battery.available;
+        if (name === "networkSpeed") return Config.ready && Config.options.bar && Config.options.bar.show_network_speed;
+        return true;
     }
 
     // ── Click-to-close backdrop (invisible, catches unfocused clicks) ──
@@ -344,12 +346,12 @@ Item {
     }
 
 
-    // Left 35% of the screen clicks open Notifications
+    // Left 1/3 of the screen clicks open Notifications
     FocusedScrollMouseArea {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: parent.width * 0.35
+        width: parent.width / 3
         cursorShape: Qt.PointingHandCursor
         preventStealing: true
         propagateComposedEvents: true
@@ -363,12 +365,12 @@ Item {
         onMovedAway: {}
     }
 
-    // Right 35% of the screen clicks open Quick Settings
+    // Right 1/3 of the screen clicks open Quick Settings
     FocusedScrollMouseArea {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: parent.width * 0.35
+        width: parent.width / 3
         cursorShape: Qt.PointingHandCursor
         preventStealing: true
         propagateComposedEvents: true
@@ -382,12 +384,12 @@ Item {
         onMovedAway: {}
     }
 
-    // Middle 30% of the screen clicks open Dashboard
+    // Middle 1/3 of the screen clicks open Dashboard
     MouseArea {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: parent.width * 0.30
+        width: parent.width / 3
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: {
@@ -396,6 +398,65 @@ Item {
         }
     }
 
+
+    Rectangle {
+        id: leftHugBg
+        visible: root.isHug && !root.isCentered
+        anchors.left: parent.left
+        anchors.top: parent.top
+        width: leftCluster.anchors.leftMargin + leftCluster.width + (12 * Appearance.effectiveScale)
+        height: parent.height
+        color: Appearance.colors.colStatusBarSolid
+        topLeftRadius: 0
+        topRightRadius: 0
+        bottomLeftRadius: 0
+        bottomRightRadius: height / 2
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered
+        anchors.left: leftHugBg.right
+        anchors.top: parent.top
+        implicitSize: root.hugOutward
+        color: Appearance.colors.colStatusBarSolid
+        corner: RoundCorner.CornerEnum.TopLeft
+    }
+    Rectangle {
+        id: rightHugBg
+        visible: root.isHug && !root.isCentered
+        anchors.right: parent.right
+        anchors.top: parent.top
+        width: rightCluster.anchors.rightMargin + rightCluster.width + (12 * Appearance.effectiveScale)
+        height: parent.height
+        color: Appearance.colors.colStatusBarSolid
+        topLeftRadius: 0
+        topRightRadius: 0
+        bottomRightRadius: 0
+        bottomLeftRadius: height / 2
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered
+        anchors.right: rightHugBg.left
+        anchors.top: parent.top
+        implicitSize: root.hugOutward
+        color: Appearance.colors.colStatusBarSolid
+        corner: RoundCorner.CornerEnum.TopRight
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered
+        anchors.left: leftHugBg.left
+        anchors.top: leftHugBg.bottom
+        implicitSize: root.hugOutward
+        color: Appearance.colors.colStatusBarSolid
+        corner: RoundCorner.CornerEnum.TopLeft
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered
+        anchors.right: rightHugBg.right
+        anchors.top: rightHugBg.bottom
+        implicitSize: root.hugOutward
+        color: Appearance.colors.colStatusBarSolid
+        corner: RoundCorner.CornerEnum.TopRight
+    }
 
     // ── Left Cluster ──
     RowLayout {
@@ -418,7 +479,7 @@ Item {
                 Repeater {
                     model: {
                         let mods = (Config.ready && Config.options.statusBar && Config.options.statusBar.leftModules) ? Array.from(Config.options.statusBar.leftModules) : ["distroIcon", "activeWindow", "systemMonitor"];
-                        return root.getVisibleClusterModules(mods);
+                        return root.getVisibleClusterModules(mods).filter(m => root.isModuleVisible(m));
                     }
                     delegate: Loader {
                         Layout.alignment: Qt.AlignVCenter
@@ -430,43 +491,106 @@ Item {
     }
 
     // ── Center Cluster (Dynamic Island host) ──
+    // PcDynamicIsland takes over when centerModule === "pcIsland"
+    Rectangle {
+        id: centerHugBg
+        visible: root.isHug && !root.isCentered && !root.isPcIsland && root.centerIsClock
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        // 16px gaps to the pill on each side + outer pads matching the text
+        // bottom gap (centerHugSidePad each side).
+        width: 2 * root.centerSideTextWidth + dynamicIsland.pill.width + (32 * Appearance.effectiveScale) + (2 * root.centerHugSidePad)
+        height: parent.height
+        color: "black"
+        topLeftRadius: 0
+        topRightRadius: 0
+        bottomLeftRadius: height / 2
+        bottomRightRadius: height / 2
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered && !root.isPcIsland && root.centerIsClock
+        anchors.right: centerHugBg.left
+        anchors.top: parent.top
+        implicitSize: root.hugOutward
+        color: "black"
+        corner: RoundCorner.CornerEnum.TopRight
+    }
+    RoundCorner {
+        visible: root.isHug && !root.isCentered && !root.isPcIsland && root.centerIsClock
+        anchors.left: centerHugBg.right
+        anchors.top: parent.top
+        implicitSize: root.hugOutward
+        color: "black"
+        corner: RoundCorner.CornerEnum.TopLeft
+    }
+    Item {
+        id: pcIslandHost
+        visible: root.isPcIsland
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        // Explicit size so the pill position is deterministic: full bar
+        // height, content width tracking the island.
+        implicitWidth: pcIsland.implicitWidth
+        implicitHeight: root.height
+        width: implicitWidth
+        height: implicitHeight
+        PcDynamicIsland.PcDynamicIsland {
+            id: pcIsland
+            anchors.fill: parent
+        }
+    }
+
     DynamicIsland {
         id: dynamicIsland
+        visible: !root.isPcIsland
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         monitor: root.monitor
+        forcedStyle: (root.isHug && root.centerIsClock) ? "pill" : ""
         indicatorWidth: wsIndicator.implicitWidth
         indicatorStyle: wsIndicator.indicatorStyle
     }
 
-    // Time (Left of Notch)
+    // Time (Left of Notch) — hidden when PcIsland
     StyledText {
-        visible: !Config.ready || !Config.options.statusBar || (Config.options.statusBar.centerModule ?? "clock") === "clock"
+        id: centerTimeText
+        visible: !root.isPcIsland && Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "clock"
         anchors.verticalCenter: parent.verticalCenter
+        width: root.centerSideTextWidth
+        horizontalAlignment: Text.AlignRight
         x: dynamicIsland.x + dynamicIsland.pill.x - width - 16 * Appearance.effectiveScale
+        font.family: Appearance.font.family.numbers
         text: DateTime.currentTime
         font.pixelSize: Appearance.font.pixelSize.small
         font.weight: Font.Normal
-        color: root.contentColor
+        color: centerHugBg.visible ? Appearance.colors.colNotchText : root.centerContentColor
     }
 
     // Date (Right of Notch)
     StyledText {
-        visible: !Config.ready || !Config.options.statusBar || (Config.options.statusBar.centerModule ?? "clock") === "clock"
+        id: centerDateText
+        visible: !root.isPcIsland && Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "clock"
         anchors.verticalCenter: parent.verticalCenter
+        width: root.centerSideTextWidth
+        horizontalAlignment: Text.AlignLeft
         x: dynamicIsland.x + dynamicIsland.pill.x + dynamicIsland.pill.width + 16 * Appearance.effectiveScale
+        font.family: Appearance.font.family.numbers
         text: DateTime.currentDate
         font.pixelSize: Appearance.font.pixelSize.small
         font.weight: Font.Normal
-        color: root.contentColor
+        color: centerHugBg.visible ? Appearance.colors.colNotchText : root.centerContentColor
     }
 
-    // --- Absolute Center Workspace Indicator ---
+    // --- Absolute Center Workspace Indicator (hide when PcIsland, use module instead) ---
+    // Vertically centered in the pill, same as the ears.
     WorkspaceIndicator {
         id: wsIndicator
-        anchors.centerIn: parent
+        visible: !root.isPcIsland
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: dynamicIsland.pill.y + (dynamicIsland.pill.height - implicitHeight) / 2
         monitor: root.monitor
-        z: 10 // Ensure it's above the island background
+        onNotch: true
+        z: 10
         onHoveredChanged: (hovered) => {
             if (hovered) dynamicIsland.triggerMediaHover()
         }
@@ -489,12 +613,7 @@ Item {
             Repeater {
                 model: {
                     let mods = (Config.ready && Config.options.statusBar && Config.options.statusBar.rightModules) ? Array.from(Config.options.statusBar.rightModules) : ["networkSpeed", "sysTray", "statusIconsGroup", "battery"];
-                    let visible = root.getVisibleClusterModules(mods);
-                    return visible.filter(m => {
-                        if (m === "sysTray") return SystemTray.items.values.length > 0;
-                        if (m === "vpnWarpKey") return false;
-                        return true;
-                    });
+                    return root.getVisibleClusterModules(mods).filter(m => root.isModuleVisible(m));
                 }
                 delegate: Loader {
                     Layout.alignment: Qt.AlignVCenter
@@ -513,6 +632,7 @@ Item {
                 Layout.leftMargin: 4 * Appearance.effectiveScale
 
                 StyledText {
+                    font.family: Appearance.font.family.numbers
                     font.pixelSize: Appearance.font.pixelSize.smallest
                     color: root.subtextColor
                     text: DateTime.currentDate
@@ -522,6 +642,7 @@ Item {
 
                 StyledText {
                     font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.family: Appearance.font.family.numbers
                     color: root.contentColor
                     font.weight: Font.Normal
                     text: DateTime.currentTime

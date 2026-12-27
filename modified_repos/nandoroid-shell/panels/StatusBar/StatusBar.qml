@@ -28,6 +28,8 @@ Scope {
             screen: modelData
             exclusionMode: ExclusionMode.Ignore
 
+            visible: !GlobalStates.screenLocked
+
             Component.onCompleted: GlobalFocusGrab.addPersistent(barWindow)
             Component.onDestruction: GlobalFocusGrab.removePersistent(barWindow)
             
@@ -56,7 +58,7 @@ Scope {
                 }
             }
 
-            readonly property real actualStatusBarHeight: isM3 ? 48 * Appearance.effectiveScale : Appearance.sizes.statusBarHeight
+            readonly property real actualStatusBarHeight: Appearance.sizes.statusBarHeightCurrent
 
             // Track special workspace to raise layer above it
             readonly property bool specialWorkspaceActive: {
@@ -99,9 +101,10 @@ Scope {
             }
 
             color: "transparent"
+            readonly property real bottomCornerExtra: showFullBg ? cornerRadius : ((isHugBg && !isCentered) ? Appearance.rounding.screenRounding : 0)
             implicitHeight: dropzoneWindowExpanded
                 ? Math.max(actualStatusBarHeight + 510 * Appearance.effectiveScale, modelData.height * 0.6)
-                : (actualStatusBarHeight + (showBackground ? cornerRadius : 0) + 32 * Appearance.effectiveScale)
+                : (actualStatusBarHeight + bottomCornerExtra + 32 * Appearance.effectiveScale)
 
             // Define clickable area mask
             mask: Region {
@@ -116,7 +119,7 @@ Scope {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: (autoHide && !mustShow) ? 3 * Appearance.effectiveScale : (actualStatusBarHeight + (showBackground ? cornerRadius : 0))
+                height: (autoHide && !mustShow) ? 3 * Appearance.effectiveScale : actualStatusBarHeight
             }
 
             Item {
@@ -148,34 +151,31 @@ Scope {
             }
 
             // ── Background visibility ──────────────────────────────────
+            readonly property bool isCentered: (!isM3 && Config.ready && Config.options.statusBar) ? Config.options.statusBar.layoutStyle === "centered" : false
+            readonly property real centeredWidth: Math.round((Config.ready && Config.options.statusBar ? Config.options.statusBar.centeredWidth : 1200) * Appearance.effectiveScale)
+
             readonly property int bgStyle: Config.ready && Config.options.statusBar
                 ? (Config.options.statusBar.backgroundStyle !== undefined ? Config.options.statusBar.backgroundStyle : 0) : 0
-            readonly property int cornerRadius: Math.round((Config.ready && Config.options.statusBar
-                ? (Config.options.statusBar.backgroundCornerRadius !== undefined ? Config.options.statusBar.backgroundCornerRadius : 20) : 20) * Appearance.effectiveScale)
 
+            readonly property bool isFullBg: bgStyle === 1
+            readonly property bool isHugBg: bgStyle === 2
+            readonly property bool isAdaptiveBg: bgStyle === 3
             readonly property bool hasTiledWindows: {
-                if (bgStyle !== 2 || !Hyprland.monitorFor(modelData) || !Hyprland.monitorFor(modelData).activeWorkspace || Hyprland.monitorFor(modelData).activeWorkspace.id === -1) return false;
+                if (!isAdaptiveBg || !Hyprland.monitorFor(modelData) || !Hyprland.monitorFor(modelData).activeWorkspace || Hyprland.monitorFor(modelData).activeWorkspace.id === -1) return false;
                 const wsId = Hyprland.monitorFor(modelData).activeWorkspace.id;
-                return HyprlandData.windowList.some(w => 
+                return HyprlandData.windowList.some(w =>
                     w.workspace.id === wsId && !w.floating && w.monitor === monitorIndex
                 );
             }
-
-            readonly property bool showBackground: {
-                if (isM3) return false;
-                if (bgStyle === 1) return true;
-                if (bgStyle === 2) return hasTiledWindows;
-                return false;
-            }
-
-            readonly property bool isCentered: (!isM3 && Config.ready && Config.options.statusBar) ? Config.options.statusBar.layoutStyle === "centered" : false
-            readonly property real centeredWidth: Math.round((Config.ready && Config.options.statusBar ? Config.options.statusBar.centeredWidth : 1200) * Appearance.effectiveScale)
+            readonly property bool showFullBg: isFullBg || (!isM3 && isAdaptiveBg && hasTiledWindows)
+            readonly property bool barRounded: Config.ready && Config.options.statusBar ? (Config.options.statusBar.roundedCorners ?? true) : true
+            readonly property real cornerRadius: isCentered ? (actualStatusBarHeight / 2) : (barRounded ? Appearance.rounding.screenRounding : 0)
 
             // ── Main Content Container (Animated) ──
             Item {
                 id: mainContainer
                 anchors.fill: parent
-                anchors.topMargin: (autoHide && !mustShow) ? -actualStatusBarHeight - (showBackground ? cornerRadius : 5 * Appearance.effectiveScale) : 0
+                anchors.topMargin: (autoHide && !mustShow) ? -actualStatusBarHeight - (bottomCornerExtra > 0 ? bottomCornerExtra : 5 * Appearance.effectiveScale) : 0
                 
                 Behavior on anchors.topMargin {
                     NumberAnimation {
@@ -184,15 +184,15 @@ Scope {
                     }
                 }
 
-                // ── Background Layer ──
+                // ── Background Layer (bounded height so DropShadow FBO never inflates for Dropzone) ──
                 Item {
                     id: barBackgroundLayer
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    height: actualStatusBarHeight + (barWindow.showBackground ? barWindow.cornerRadius : 0) + 32 * Appearance.effectiveScale
-                    visible: barWindow.showBackground || barBg.y > -barBg.targetHeight
-                    opacity: barBg.opacity
+                    height: actualStatusBarHeight + barWindow.bottomCornerExtra + 32 * Appearance.effectiveScale
+                    visible: barWindow.showFullBg || barBg.y > -barBg.targetHeight
+                    opacity: 1.0
 
                     layer.enabled: true
                     layer.effect: DropShadow {
@@ -208,23 +208,21 @@ Scope {
                         id: barBg
                         
                         readonly property real targetHeight: actualStatusBarHeight + (barWindow.isCentered ? barWindow.cornerRadius : 0)
-                        readonly property real targetY: barWindow.showBackground 
-                            ? (barWindow.isCentered ? -barWindow.cornerRadius + Appearance.effectiveScale : -2 * Appearance.effectiveScale)
+                        readonly property real targetY: barWindow.showFullBg
+                            ? (barWindow.isCentered ? -barWindow.cornerRadius : 0)
                             : -targetHeight - (10 * Appearance.effectiveScale)
 
                         y: targetY
                         anchors.horizontalCenter: parent.horizontalCenter
                         
-                        // Overlap logic: In standard mode, make it 2px wider to eliminate screen edge gaps
-                        readonly property real overlap: 1.0
+                        // Overlap logic: To eliminate screen edge gaps, make barBg slightly wider
+                        readonly property real overlap: barWindow.isCentered ? 0.0 : 1.0
                         width: barWindow.isCentered 
                             ? Math.min(barWindow.centeredWidth, parent.width - (40 * Appearance.effectiveScale)) 
                             : parent.width + (overlap * 2)
                         
                         height: targetHeight
-                        color: Appearance.colors.colStatusBarSolid
-                        opacity: isM3 ? 0.0 : 1.0
-                        visible: opacity > 0
+                        color: barWindow.isM3 ? Appearance.m3colors.m3surfaceContainer : Appearance.colors.colStatusBarSolid
                         
                         radius: barWindow.isCentered ? barWindow.cornerRadius : 0
 
@@ -233,20 +231,20 @@ Scope {
                         Behavior on height { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
                         Behavior on radius { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
 
-                        // Standard Mode Corners (Bottom) - Pull OUT and UP
+                        // Standard Mode Corners (Bottom)
                         RoundCorner {
                             id: stdLeftCorner
                             anchors.top: parent.bottom; anchors.left: parent.left
-                            anchors.topMargin: -barBg.overlap; anchors.leftMargin: -barBg.overlap
+                            anchors.leftMargin: barBg.overlap
                             implicitSize: barWindow.cornerRadius; color: parent.color; corner: RoundCorner.CornerEnum.TopLeft
-                            opacity: !barWindow.isCentered && barWindow.showBackground ? 1.0 : 0.0; visible: opacity > 0
+                            opacity: !barWindow.isCentered && barWindow.showFullBg ? 1.0 : 0.0; visible: opacity > 0
                         }
                         RoundCorner {
                             id: stdRightCorner
                             anchors.top: parent.bottom; anchors.right: parent.right
-                            anchors.topMargin: -barBg.overlap; anchors.rightMargin: -barBg.overlap
+                            anchors.rightMargin: barBg.overlap
                             implicitSize: barWindow.cornerRadius; color: parent.color; corner: RoundCorner.CornerEnum.TopRight
-                            opacity: !barWindow.isCentered && barWindow.showBackground ? 1.0 : 0.0; visible: opacity > 0
+                            opacity: !barWindow.isCentered && barWindow.showFullBg ? 1.0 : 0.0; visible: opacity > 0
                         }
                         // HUD Mode Corners (Top sides) - Pull IN and UP
                         RoundCorner {
@@ -254,14 +252,14 @@ Scope {
                             anchors.top: parent.top; anchors.topMargin: barWindow.cornerRadius - barBg.overlap; anchors.right: parent.left
                             anchors.rightMargin: -barBg.overlap
                             implicitSize: barWindow.cornerRadius; color: parent.color; corner: RoundCorner.CornerEnum.TopRight
-                            opacity: barWindow.isCentered && barWindow.showBackground ? 1.0 : 0.0; visible: opacity > 0
+                            opacity: barWindow.isCentered && barWindow.showFullBg ? 1.0 : 0.0; visible: opacity > 0
                         }
                         RoundCorner {
                             id: hudRightCorner
                             anchors.top: parent.top; anchors.topMargin: barWindow.cornerRadius - barBg.overlap; anchors.left: parent.right
                             anchors.leftMargin: -barBg.overlap
                             implicitSize: barWindow.cornerRadius; color: parent.color; corner: RoundCorner.CornerEnum.TopLeft
-                            opacity: barWindow.isCentered && barWindow.showBackground ? 1.0 : 0.0; visible: opacity > 0
+                            opacity: barWindow.isCentered && barWindow.showFullBg ? 1.0 : 0.0; visible: opacity > 0
                         }
                     }
                 }
@@ -275,8 +273,7 @@ Scope {
                     }
                     height: actualStatusBarHeight
                     color: "transparent"
-                    // User explicitly requested to disable gradient in M3 style
-                    opacity: !barWindow.showBackground && !isM3 && (Config.ready && Config.options.statusBar ? Config.options.statusBar.useGradient : true) ? 1.0 : 0.0
+                    opacity: !barWindow.showFullBg && !barWindow.isHugBg && !isM3 && (Config.ready && Config.options.statusBar ? Config.options.statusBar.useGradient : true) ? 1.0 : 0.0
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: Appearance.colors.colStatusBarGradientStart }
                         GradientStop { position: 1.0; color: Appearance.colors.colStatusBarGradientEnd }
@@ -298,7 +295,7 @@ Scope {
                     Component {
                         id: baseContent
                         StatusBarContent {
-                            height: Appearance.sizes.statusBarHeight
+                            height: Appearance.sizes.statusBarHeightCurrent
                             monitorIndex: barWindow.monitorIndex
                         }
                     }
@@ -306,7 +303,7 @@ Scope {
                     Component {
                         id: m3Content
                         StatusBarM3Style {
-                            height: 48 * Appearance.effectiveScale
+                            height: Appearance.sizes.statusBarHeightCurrent
                             monitorIndex: barWindow.monitorIndex
                         }
                     }

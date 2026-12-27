@@ -35,7 +35,7 @@ Item {
     property int current: 0
     // Square buttons sized to fill the strip top-to-bottom exactly (end4 formula),
     // narrow fixed gaps. No max clamp: the boxes grow/shrink with the panel.
-    readonly property real railGap: (groups.length > 5 ? 8 : 12) * Appearance.effectiveScale
+    readonly property int railGap: Math.round((groups.length > 5 ? 8 : 12) * Appearance.effectiveScale)
     readonly property real boxSize: (height - railGap * Math.max(0, groups.length - 1)) / Math.max(1, groups.length)
 
     signal picked(int index)
@@ -57,8 +57,10 @@ Item {
                 readonly property real morphRadius: (box.on ? 18 : 14) * Appearance.effectiveScale
 
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: root.boxSize
-                implicitHeight: root.boxSize
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                Layout.preferredHeight: root.boxSize
+                Layout.preferredWidth: Math.min(root.width, Math.round(root.boxSize))
 
                 Item {
                     id: lift

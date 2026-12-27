@@ -131,7 +131,7 @@ Variants {
                     }
                 }
 
-                // ── 3. Slider ──
+                // ── 3. Slider — flat when GameMode (keep handle)
                 StyledSlider {
                     id: progressSlider
                     Layout.fillWidth: true; Layout.preferredHeight: 14 * Appearance.effectiveScale

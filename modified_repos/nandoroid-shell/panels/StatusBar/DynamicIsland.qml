@@ -29,6 +29,7 @@ Item {
     readonly property bool isWaterdrop: islandStyle === "waterdrop"
     readonly property bool isM3: islandStyle === "m3"
     property string indicatorStyle: "pill"
+    property bool roomy: false
 
     // Expose the background pill for absolute anchoring
     property alias pill: backgroundPill

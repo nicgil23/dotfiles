@@ -19,25 +19,62 @@ Item {
     id: root
     property HyprlandMonitor monitor
     readonly property int workspacesShown: Config.options.workspaces?.max_shown ?? 5
-    readonly property int rawWsId: monitor?.activeWorkspace?.id ?? 1
-    property int _lastValidWsId: 1
-    onRawWsIdChanged: {
-        if (rawWsId > 0 && rawWsId < 1000000) {
-            _lastValidWsId = rawWsId
-        }
+    readonly property int activeWsId: monitor?.activeWorkspace?.id ?? 1
+    readonly property string activeSpecialName: {
+        if (!monitor || !monitor.name) return "";
+        var v = HyprlandData.monitorSpecialWorkspace[monitor.name];
+        return (v !== undefined && v !== null) ? String(v) : "";
     }
-    readonly property int activeWsId: (rawWsId > 0 && rawWsId < 1000000) ? rawWsId : _lastValidWsId
-    property string activeSpecialName: ""
-    property bool isSpecialActive: activeSpecialName !== ""
+    readonly property bool isSpecialActive: activeSpecialName !== ""
 
     readonly property int startWsId: Math.floor((activeWsId - 1) / workspacesShown) * workspacesShown + 1
 
     property list<bool> workspaceOccupied: []
-    onWorkspacesShownChanged: updateOccupied()
-    onStartWsIdChanged: updateOccupied()
+    onWorkspacesShownChanged: { _hoveredIndex = -1; updateOccupied() }
+    onStartWsIdChanged: { _hoveredIndex = -1; updateOccupied() }
 
-    readonly property string indicatorStyle: Config.options.workspaces?.indicatorStyle ?? "pill"
+    property string forcedStyle: ""
+    readonly property bool isPcIslandActive: Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "pcIsland"
+    readonly property string indicatorStyle: forcedStyle !== "" ? forcedStyle : (isPcIslandActive ? "unified" : (Config.options.workspaces?.indicatorStyle ?? "pill"))
     readonly property string indicatorLabel: Config.options.workspaces?.indicatorLabel ?? "none"
+
+    // Full-height transparent hitbox when this module lives in a side cluster
+    // (pcIsland active): root stretches to status-bar height so wheel events
+    // anywhere over the module switch workspace instead of falling through
+    // to the brightness/volume scroll areas behind it. Visual stays centered.
+    // Set to false when embedding inside a fixed-size pill (e.g. M3 wrapper).
+    property bool fullHeightMode: isPcIslandActive
+    readonly property real _hitHPad: fullHeightMode ? 8 * Appearance.effectiveScale : 0
+
+    // True when sitting on the black island pill (notch colors always
+    // correct there). False in side clusters, where the backdrop is the
+    // bar/wallpaper and dots must follow the sibling modules: onSurface
+    // tones on solid pills/bars, adaptive status-bar text otherwise.
+    property bool onNotch: false
+    readonly property string _barModuleStyle: Config.options.statusBar?.moduleStyle ?? "base"
+    readonly property string _barLayout: Config.options.statusBar?.layoutStyle ?? "standard"
+    readonly property int _barBgStyle: Config.options.statusBar?.backgroundStyle ?? 0
+    readonly property bool _barCentered: root._barModuleStyle !== "m3" && root._barLayout === "centered"
+    readonly property int _monitorIndex: {
+        const name = root.monitor?.name ?? "";
+        const ms = Hyprland.monitors.values;
+        for (let i = 0; i < ms.length; i++) if (ms[i].name === name) return i;
+        return 0;
+    }
+    readonly property bool _hasTiled: {
+        if (root._barBgStyle !== 3) return false;
+        const wsId = root.monitor?.activeWorkspace?.id ?? -1;
+        if (wsId === -1) return false;
+        return HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating && w.monitor === root._monitorIndex);
+    }
+    // M3 pills always draw their own bg; base side clusters are solid
+    // except in centered mode (bar becomes a middle island).
+    readonly property bool _onSolidPill: root._barModuleStyle === "m3" ? true
+        : (!root._barCentered && (root._barBgStyle === 1 || root._barBgStyle === 2 || (root._barBgStyle === 3 && root._hasTiled)))
+    readonly property color _fgColor: root.onNotch ? Appearance.colors.colNotchText
+        : (root._onSolidPill ? Appearance.m3colors.m3onSurface : Appearance.colors.colStatusBarText)
+    readonly property color _fgSubtle: root.onNotch ? Appearance.colors.colNotchSubtext
+        : (root._onSolidPill ? Appearance.m3colors.m3onSurfaceVariant : Appearance.colors.colStatusBarSubtext)
 
     // Contiguous occupied groups — one rect per group, no overlap
     readonly property var _occGroups: {
@@ -67,11 +104,42 @@ Item {
     property real _tabIdx1: 0
     property real _tabIdx2: 0
     property int _hoveredIndex: -1
+    property int _hoverXIndex: 0
+    property bool _hoverWasVisible: false
+    property bool _hoverSliding: false
+
+    on_HoveredIndexChanged: {
+        if (_hoveredIndex >= 0) {
+            _hoverSliding = _hoverWasVisible
+            _hoverWasVisible = true
+            _hoverXIndex = _hoveredIndex
+        } else {
+            _hoverWasVisible = false
+            _hoverSliding = false
+        }
+    }
+
+    // Public hover API for overlaying owners (e.g. M3 pill):
+    // map pointer coords to hoverRow, then call hoveredIndexAt().
+    property alias hoverRow: pillRow
+    function hoveredIndexAt(rowX) {
+        let best = -1
+        let bestD = 1e9
+        for (let i = 0; i < workspacesShown; i++) {
+            const it = wsRepeater.itemAt(i)
+            if (!it) continue
+            const d = Math.abs(rowX - (it.x + it.width / 2))
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
 
     Behavior on _tabIdx1 {
+        enabled: !GlobalStates.screenLocked
         NumberAnimation { duration: 100; easing.type: Easing.OutSine }
     }
     Behavior on _tabIdx2 {
+        enabled: !GlobalStates.screenLocked
         NumberAnimation { duration: 300; easing.type: Easing.OutSine }
     }
 
@@ -81,8 +149,35 @@ Item {
     readonly property real _tabMargin: 2 * Appearance.effectiveScale
     readonly property real _tabActiveSize: _tabDotSize - _tabMargin * 2
 
-    implicitWidth: root.isSpecialActive ? specialOverlay.implicitWidth : pillRow.implicitWidth
-    implicitHeight: pillRow.implicitHeight
+    // Random material shapes for indicatorLabel === "none" (same pool as PasswordChars)
+    readonly property list<int> _noneShapePool: [
+        MaterialShape.Shape.Pill,
+        MaterialShape.Shape.Diamond,
+        MaterialShape.Shape.ClamShell,
+        MaterialShape.Shape.Pentagon,
+        MaterialShape.Shape.Cookie4Sided,
+        MaterialShape.Shape.SoftBurst,
+        MaterialShape.Shape.Flower,
+        MaterialShape.Shape.Puffy,
+        MaterialShape.Shape.Gem,
+        MaterialShape.Shape.Cookie9Sided
+    ]
+
+    // Deterministic pseudo-random per wsId — stable across paging.
+    function _shapeForWs(wsId) {
+        if (_noneShapePool.length === 0) return MaterialShape.Shape.Circle
+        return _noneShapePool[(wsId * 7 + 3) % _noneShapePool.length]
+    }
+
+    // Active accent: saturated in both modes. Pastel containers
+    // (primaryContainer) camouflage against light surfaces in light mode,
+    // so mirror the dark-mode contrast structure (bright wrapper + pale
+    // shape) instead of container + dark shape.
+    readonly property color _activeColor: Appearance.m3colors.darkmode ? Appearance.colors.colNotchPrimary : Appearance.colors.colPrimary
+    readonly property color _onActiveColor: Appearance.m3colors.darkmode ? Appearance.colors.colOnPrimary : Appearance.colors.colOnPrimary
+
+    implicitWidth: (root.isSpecialActive ? specialOverlay.implicitWidth : pillRow.implicitWidth) + _hitHPad * 2
+    implicitHeight: fullHeightMode ? Appearance.sizes.statusBarHeightCurrent : pillRow.implicitHeight
 
     Component.onCompleted: {
         const localIdx = (root.activeWsId - 1) % root.workspacesShown
@@ -98,23 +193,6 @@ Item {
     Connections {
         target: Hyprland
         function onFocusedWorkspaceChanged() { root.updateOccupied() }
-        function onRawEvent(event) {
-            if (event.name === "activespecial") {
-                let parts = event.data.split(',');
-                let name = parts[0];
-                let monName = parts[1];
-                if (monName === monitor.name) {
-                    root.activeSpecialName = name.replace("special:", "");
-                }
-            } else if (event.name === "activespecialv2") {
-                let parts = event.data.split(',');
-                let name = parts[1];
-                let monName = parts[2];
-                if (monName === monitor.name) {
-                    root.activeSpecialName = name.replace("special:", "");
-                }
-            }
-        }
     }
 
     function updateOccupied() {
@@ -133,13 +211,24 @@ Item {
         }
     }
 
-    WheelHandler {
-        onWheel: (event) => {
-            if (event.angleDelta.y > 0) {
+    // Block parent brightness/volume wheel when over indicator.
+    // anchors.fill parent covers the full-height transparent wrapper in
+    // fullHeightMode, so scrolling anywhere over the module (not just over
+    // the dots) switches workspace and never leaks to volume/brightness.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        // Keep hover off: this layer sits below pillRow.
+        hoverEnabled: false
+        propagateComposedEvents: false
+        onWheel: (wheel) => {
+            const delta = wheel.angleDelta.y
+            if (delta > 0) {
                 if (root.activeWsId > 1) Hyprland.dispatch(HyprlandCompat.dspWorkspace("r-1"))
-            } else if (event.angleDelta.y < 0) {
+            } else if (delta < 0) {
                 Hyprland.dispatch(HyprlandCompat.dspWorkspace("r+1"))
             }
+            wheel.accepted = true
         }
     }
 
@@ -149,7 +238,13 @@ Item {
     signal hoveredChanged(bool hovered)
 
     HoverHandler {
-        onHoveredChanged: root.hoveredChanged(hovered)
+        id: rootHover
+        onHoveredChanged: {
+            root.hoveredChanged(hovered)
+            // Fallback reset if a delegate is destroyed mid-hover (paging).
+            if (!hovered && root._hoveredIndex !== -1)
+                root._hoveredIndex = -1
+        }
     }
 
     // ====================================================================
@@ -158,13 +253,13 @@ Item {
     Row {
         id: pillRow
         z: 2
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.centerIn: parent
         spacing: root.indicatorStyle === "unified" ? root._tabSpacing : 4 * Appearance.effectiveScale
         opacity: root.isSpecialActive ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutExpo } }
 
         Repeater {
+            id: wsRepeater
             model: root.workspacesShown
 
             delegate: Item {
@@ -175,18 +270,20 @@ Item {
                 readonly property bool isOccupied: root.workspaceOccupied[index] ?? false
                 readonly property bool isPill: root.indicatorStyle === "pill"
                 readonly property bool showLabel: root.indicatorLabel !== "none"
-                readonly property bool isHovered: mouseArea.containsMouse
+                // Owned by hoverGrabber (single source of truth).
+                readonly property bool isHovered: root._hoveredIndex === index
 
-                // Sizing
+                // Sizing (pill + no label: active stays an 8x8 dot like the
+                // rest, only its color switches to primary)
                 implicitWidth: isPill
                     ? (showLabel
-                        ? (isActive ? 28 : (isHovered ? 20 : (isOccupied ? 8 : 6)))
-                        : (isActive ? 16 : (isOccupied ? 8 : 6))) * Appearance.effectiveScale
+                        ? (isActive ? 28 : (isHovered ? 20 : 8))
+                        : 8) * Appearance.effectiveScale
                     : root._tabDotSize
                 implicitHeight: isPill
                     ? (showLabel
-                        ? (isActive ? 18 : (isHovered ? 18 : (isOccupied ? 8 : 6)))
-                        : (isActive ? 8 : (isOccupied ? 8 : 6))) * Appearance.effectiveScale
+                        ? (isActive ? 18 : (isHovered ? 18 : 8))
+                        : 8) * Appearance.effectiveScale
                     : root._tabDotSize
 
                 anchors.verticalCenter: parent.verticalCenter
@@ -198,11 +295,12 @@ Item {
                     radius: height / 2
 
                     color: {
-                        if (isActive) return Appearance.m3colors.darkmode ? Appearance.colors.colNotchPrimary : Appearance.colors.colPrimaryContainer
-                        return isOccupied ? Appearance.colors.colNotchText : Appearance.colors.colNotchSubtext
+                        if (isActive) return root._activeColor
+                        if (isHovered || isOccupied) return root._fgColor
+                        return root._fgSubtle
                     }
                     border.width: (!isActive && !isOccupied && !isHovered) ? 1 : 0
-                    border.color: Appearance.colors.colNotchSubtext
+                    border.color: root._fgSubtle
                 }
 
                 // ----- Number label -----
@@ -219,40 +317,73 @@ Item {
                             if (root.indicatorLabel === "roman") return root.romanNumbers[actualIdx] || wsId.toString()
                             return wsId.toString()
                         }
-                        font.pixelSize: Math.round(10 * Appearance.effectiveScale)
+                        font.pixelSize: Appearance.font.pixelSize.smallest
                         font.weight: isActive ? Font.DemiBold : Font.Normal
-                        color: isActive ? Appearance.colors.colNotchActive : Appearance.colors.colNotchSubtext
+                        color: isActive ? root._onActiveColor : root._fgSubtle
                         opacity: isPill ? ((isActive || isHovered) ? 1 : 0) : 1
                     }
                 }
 
-                // ----- Unified: small dot fallback when no label -----
+                // ----- Unified: inactive dot, no label -----
                 Rectangle {
-                    visible: !isPill && !showLabel
+                    visible: !isPill && !showLabel && !isActive
                     anchors.centerIn: parent
-                    width: Math.round(root._tabDotSize * (isActive ? 0.45 : 0.25))
+                    width: Math.round(root._tabDotSize * (isHovered ? 0.4 : 0.25))
                     height: width
                     radius: width / 2
-                    color: isActive ? Appearance.colors.colNotchActive : (isOccupied ? Appearance.colors.colNotchText : Appearance.colors.colNotchSubtext)
+                    color: (isOccupied || isHovered) ? root._fgColor : root._fgSubtle
+                    Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutSine } }
+                }
+
+                // ----- Unified, no label: active MaterialShape over sliding wrapper -----
+                MaterialShape {
+                    visible: !isPill && !showLabel && isActive
+                    anchors.centerIn: parent
+                    implicitSize: Math.round(12 * Appearance.effectiveScale)
+                    shape: root._shapeForWs(wsId)
+                    color: root._onActiveColor
+                    scale: isActive ? 1 : 0.5
+                    opacity: isActive ? 1 : 0
+                    Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
                 }
 
                 Behavior on implicitWidth { NumberAnimation { duration: 250; easing.type: Easing.OutExpo } }
                 Behavior on implicitHeight { NumberAnimation { duration: 250; easing.type: Easing.OutExpo } }
-
-                MouseArea {
-                    id: mouseArea
-                    anchors.fill: parent
-                    anchors.margins: -4 * Appearance.effectiveScale
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(HyprlandCompat.dspWorkspace(wsId))
-                    onEntered: root._hoveredIndex = index
-                    onExited: {
-                        if (root._hoveredIndex === index)
-                            root._hoveredIndex = -1
-                    }
-                }
             }
+        }
+    }
+
+    // Sole hover/click owner where no outer layer covers this indicator.
+    // Covers dots and gaps, so gap clicks switch workspace instead of
+    // leaking to the dashboard catcher below. Left-only: middle/right
+    // fall through to the catcher underneath. Wheel passes through.
+    // (In the M3 pill, m3wsWheel sits above, so hover never fires there;
+    // clicks still land here, which is equivalent.)
+    MouseArea {
+        id: hoverGrabber
+        anchors.fill: pillRow
+        z: 5
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        enabled: !root.isSpecialActive
+        function updateHover(mx) {
+            const idx = root.hoveredIndexAt(mx)
+            if (idx !== -1 && root._hoveredIndex !== idx)
+                root._hoveredIndex = idx
+        }
+        // entered() carries no coords; mouseX is already in pillRow coords.
+        onEntered: updateHover(mouseX)
+        onPositionChanged: (mouse) => updateHover(mouse.x)
+        onClicked: (mouse) => {
+            const idx = root.hoveredIndexAt(mouse.x)
+            if (idx !== -1)
+                Hyprland.dispatch(HyprlandCompat.dspWorkspace(root.startWsId + idx))
+        }
+        onExited: {
+            if (root._hoveredIndex !== -1)
+                root._hoveredIndex = -1
         }
     }
 
@@ -283,7 +414,7 @@ Item {
                 implicitWidth: (gEnd - gStart) * root._tabStep + root._tabDotSize
                 implicitHeight: root._tabDotSize
 
-                color: Appearance.colors.colNotchText
+                color: root._fgColor
                 opacity: 0.25
 
                 Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutSine } }
@@ -303,19 +434,22 @@ Item {
             implicitHeight: root._tabDotSize
             radius: height / 2
 
-            color: Appearance.m3colors.darkmode ? Appearance.colors.colNotchPrimary : Appearance.colors.colPrimaryContainer
+            color: root._activeColor
         }
 
         // Hover overlay (white circle)
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            x: root._hoveredIndex * root._tabStep
+            x: root._hoverXIndex * root._tabStep
             implicitWidth: root._tabDotSize
             implicitHeight: root._tabDotSize
             radius: height / 2
-            color: "#ffffff"
-            opacity: root._hoveredIndex >= 0 ? 0.15 : 0
-            Behavior on x { NumberAnimation { duration: 100; easing.type: Easing.OutSine } }
+            color: root.onNotch ? "#ffffff" : root._fgColor
+            opacity: root._hoveredIndex >= 0 ? 0.28 : 0
+            Behavior on x {
+                enabled: root._hoverSliding
+                NumberAnimation { duration: 100; easing.type: Easing.OutSine }
+            }
             Behavior on opacity { NumberAnimation { duration: 100 } }
         }
 
@@ -335,7 +469,7 @@ Item {
         radius: height / 2
         opacity: root.isSpecialActive ? 1 : 0
         scale: root.isSpecialActive ? 1 : 0.8
-        color: Appearance.m3colors.darkmode ? Appearance.colors.colNotchPrimary : Appearance.colors.colPrimaryContainer
+        color: root._activeColor
         visible: opacity > 0
 
         Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutExpo } }
@@ -347,33 +481,18 @@ Item {
             text: root.activeSpecialName ? (root.activeSpecialName.charAt(0).toUpperCase() + root.activeSpecialName.slice(1)) : ""
             font.pixelSize: Math.round(11 * Appearance.effectiveScale)
             font.weight: Font.DemiBold
-            color: Appearance.colors.colNotchActive
+            color: Appearance.m3colors.darkmode ? Appearance.colors.colNotchActive : Appearance.colors.colOnPrimary
         }
 
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: Hyprland.dispatch("togglespecialworkspace " + root.activeSpecialName)
-        }
-    }
-
-    Process {
-        command: ["hyprctl", "monitors", "-j"]
-        running: true
-        stdout: StdioCollector {
-            id: initialSpecialCollector
-            onStreamFinished: {
-                try {
-                    let monitors = JSON.parse(initialSpecialCollector.text);
-                    for (let i = 0; i < monitors.length; i++) {
-                        if (monitors[i].name === monitor.name) {
-                            if (monitors[i].specialWorkspace && monitors[i].specialWorkspace.name !== "") {
-                                root.activeSpecialName = monitors[i].specialWorkspace.name.replace("special:", "");
-                            }
-                            break;
-                        }
-                    }
-                } catch (e) {}
+            enabled: root.isSpecialActive
+            onClicked: {
+                if (root.activeSpecialName !== "")
+                    Hyprland.dispatch(HyprlandCompat.dspToggleSpecial(root.activeSpecialName));
+                else
+                    Hyprland.dispatch(HyprlandCompat.dspToggleSpecial());
             }
         }
     }

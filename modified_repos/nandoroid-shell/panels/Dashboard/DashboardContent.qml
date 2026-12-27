@@ -168,7 +168,7 @@ Item {
     property bool hasActiveWindows: false
 
     Connections {
-        enabled: root.bgStyle === 2
+        enabled: root.bgStyle === 3
         target: HyprlandData
         function onWindowListChanged() {
             root.updateActiveWindows()
@@ -191,7 +191,7 @@ Item {
         let style = Config.options.statusBar.moduleStyle ?? "";
         if (style === "m3") return false;
         if (bgStyle === 1) return true;
-        if (bgStyle === 2) return hasActiveWindows;
+        if (bgStyle === 3) return hasActiveWindows;
         return false;
     }
 
@@ -265,7 +265,7 @@ Item {
                 width: root.tabStripWidth
                 // Row padding already offsets y by 12: subtract top+bottom padding
                 // so the strip exactly matches the content area (no double inset)
-                height: parent.height - 24 * Appearance.effectiveScale
+                height: root.panelHeight - 24 * Appearance.effectiveScale
 
                 // Scroll to change tab - restricted to tabStrip area
                 MouseArea {

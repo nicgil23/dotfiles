@@ -35,7 +35,7 @@ Variants {
     readonly property real dashHeight: Appearance.sizes.dashboardHeight
     readonly property real centeredX: Math.max(0, Math.round((modelData.width - panelWindow.dashWidth) / 2))
 
-    margins.top: (dashLoader.item && dashLoader.item.showShoulders) ? 0 : 4 * Appearance.effectiveScale
+    margins.top: (dashLoader.item && dashLoader.item.showShoulders) ? -1 : 4 * Appearance.effectiveScale
     margins.left: panelWindow.centeredX
     implicitWidth: panelWindow.dashWidth
     implicitHeight: panelWindow.dashHeight

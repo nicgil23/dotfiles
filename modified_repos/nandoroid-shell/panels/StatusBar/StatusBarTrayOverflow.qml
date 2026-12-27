@@ -77,8 +77,7 @@ Variants {
             // but align it within screen bounds (20 margin)
             x: Math.max(20 * Appearance.effectiveScale, Math.min(parent.width - width - 20 * Appearance.effectiveScale, GlobalStates.trayPosX - (width / 2) + 8 * Appearance.effectiveScale))
             
-            readonly property bool isM3: (Config.ready && Config.options.statusBar) ? Config.options.statusBar.moduleStyle === "m3" : false
-            readonly property real actualStatusBarHeight: isM3 ? 48 * Appearance.effectiveScale : (Config.ready ? Config.options.statusBar.height * Appearance.effectiveScale : 40 * Appearance.effectiveScale)
+            readonly property real actualStatusBarHeight: Appearance.sizes.statusBarHeightCurrent
             
             y: actualStatusBarHeight + 2 * Appearance.effectiveScale
             
@@ -86,8 +85,12 @@ Variants {
             height: contentLayout.implicitHeight + 24 * Appearance.effectiveScale
             radius: Appearance.rounding.small
             color: Appearance.colors.colLayer0
-            border.width: Math.max(1, 1 * Appearance.effectiveScale)
-            border.color: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onSurface, 0.12)
+            
+            StyledRectangularShadow {
+                target: content
+                z: -1
+                opacity: content.opacity
+            }
 
             opacity: GlobalStates.trayOverflowOpen ? 1 : 0
             scale: GlobalStates.trayOverflowOpen ? 1 : 0.9
