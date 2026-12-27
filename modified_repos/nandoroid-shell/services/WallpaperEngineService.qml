@@ -300,6 +300,9 @@ print(json.dumps(props))
 
     function apply(folderPath, previewPath = "") {
         if (!folderPath) return;
+        if (MpvpaperService.active) {
+            MpvpaperService.stop();
+        }
         let cleanPath = folderPath.toString();
         if (cleanPath.startsWith("file://")) cleanPath = cleanPath.substring(7);
         

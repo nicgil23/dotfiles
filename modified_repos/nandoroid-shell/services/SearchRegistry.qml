@@ -24,8 +24,9 @@ Item {
     property var sections: []
     property var _buildSections: []
     property bool isIndexing: pageFile.currentIndex < pageFile.files.length && pageFile.files.length > 0
+    property var pendingJump: null
 
-    readonly property int _indexVersion: 2
+    readonly property int _indexVersion: 3
     readonly property string _indexCachePath: Directories.genericCache + "/nandoroid/search_index.json"
 
     readonly property var settingsFiles: [
@@ -35,31 +36,38 @@ Item {
         { file: "panels/Settings/pages/Network/NetworkWiredView.qml", pageIndex: 0 },
         { file: "panels/Settings/pages/Bluetooth/BluetoothSettings.qml", pageIndex: 1 },
         { file: "panels/Settings/pages/Audio/AudioSettings.qml", pageIndex: 2 },
+        { file: "panels/Settings/pages/Audio/SysSounds.qml", pageIndex: 2 },
         { file: "panels/Settings/pages/Display/DisplaySettings.qml", pageIndex: 3 },
         { file: "panels/Settings/pages/Display/DisplayEyeCare.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperCycle.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperTransition.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WallpaperStyleSettings.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsThemeColor.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsLauncher.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsDock.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsOverview.qml", pageIndex: 4 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsCava.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsLockscreen.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsOverlay.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsStatusBar.qml", pageIndex: 4 },
-        { file: "panels/Settings/pages/WallpaperStyle/WsDock.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsScreenDecor.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsTypography.qml", pageIndex: 4 },
-        { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperCycle.qml", pageIndex: 4 },
-        { file: "panels/Settings/pages/WallpaperStyle/WsLauncherIcons.qml", pageIndex: 4 },
-        { file: "panels/Settings/pages/WallpaperStyle/WsCava.qml", pageIndex: 4 },
         // Widgets Page components (pageIndex: 5)
         { file: "panels/Settings/pages/Widgets/WidgetsSettings.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/WallpaperStyle/WsClock.qml", pageIndex: 5 },
         { file: "panels/Settings/pages/Widgets/WsAtAGlance.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsDesktopMedia.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsSystemMonitor.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsWeather.qml", pageIndex: 5 },
         { file: "panels/Settings/pages/Widgets/WsCurrency.qml", pageIndex: 5 },
+        { file: "panels/Settings/pages/Widgets/WsGithub.qml", pageIndex: 5 },
         // System Page components (pageIndex: 6)
         { file: "panels/Settings/pages/System/SystemSettings.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysDateTime.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysLanguage.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysScreenshot.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysPerformance.qml", pageIndex: 6 },
+        { file: "panels/Settings/pages/System/SysGameMode.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysPower.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysDisk.qml", pageIndex: 6 },
         { file: "panels/Settings/pages/System/SysSystemInterface.qml", pageIndex: 6 },
@@ -69,18 +77,19 @@ Item {
         { file: "panels/Settings/pages/Services/ServicesSearch.qml", pageIndex: 7 },
         { file: "panels/Settings/pages/Services/ServicesNetwork.qml", pageIndex: 7 },
         { file: "panels/Settings/pages/Services/ServicesMedia.qml", pageIndex: 7 },
+        { file: "panels/Settings/pages/Services/ServicesLyrics.qml", pageIndex: 7 },
         { file: "panels/Settings/pages/Services/ServicesGitHub.qml", pageIndex: 7 },
-        // Profile Page components (pageIndex: 8)
-        { file: "panels/Settings/pages/Profile/ProfileSettings.qml", pageIndex: 8 },
-        { file: "panels/Settings/pages/Profile/PrAvatar.qml", pageIndex: 8 },
-        { file: "panels/Settings/pages/Profile/PrIdentity.qml", pageIndex: 8 },
-        { file: "panels/Settings/pages/Profile/PrPresets.qml", pageIndex: 8 },
-        // About Page components (pageIndex: 9)
-        { file: "panels/Settings/pages/About/AboutSettings.qml", pageIndex: 9 },
-        { file: "panels/Settings/pages/About/AboutCredits.qml", pageIndex: 9 },
-        { file: "panels/Settings/pages/About/AboutDependency.qml", pageIndex: 9 },
-        { file: "panels/Settings/pages/About/AboutUpdate.qml", pageIndex: 9 },
-        { file: "panels/Settings/pages/About/AboutMainView.qml", pageIndex: 9 }
+        // About Page components (pageIndex: 8)
+        { file: "panels/Settings/pages/About/AboutSettings.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/About/AboutMainView.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/About/AboutUpdate.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/About/AboutDependency.qml", pageIndex: 8 },
+        { file: "panels/Settings/pages/About/AboutCredits.qml", pageIndex: 8 },
+        // Profile Page components (pageIndex: 9)
+        { file: "panels/Settings/pages/Profile/ProfileSettings.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/Profile/PrAvatar.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/Profile/PrIdentity.qml", pageIndex: 9 },
+        { file: "panels/Settings/pages/Profile/PrPresets.qml", pageIndex: 9 }
     ]
 
     function ensureIndexed() {
@@ -201,7 +210,7 @@ Item {
     }
 
     function getPageName(index) {
-        const names = ["Network", "Bluetooth", "Audio", "Display", "Style", "Widgets", "System", "Services", "Profile", "About"];
+        const names = ["Network", "Bluetooth", "Audio", "Display", "Customize", "Widgets", "System", "Services", "About", "Profile"];
         return names[index] || "Unknown";
     }
 
@@ -297,5 +306,30 @@ Item {
     function getBestResult(query) {
         let results = getResultsRanked(query);
         return results.length > 0 ? results[0] : null;
+    }
+
+    function getAllResults() {
+        if (sections.length === 0) {
+            ensureIndexed();
+            return [];
+        }
+        let uniqueResults = [];
+        let seenTargets = new Set();
+        for (let section of sections) {
+            let key = section.pageIndex + "|" + section.canonical.toLowerCase();
+            if (!seenTargets.has(key)) {
+                uniqueResults.push({
+                    pageIndex: section.pageIndex,
+                    title: section.translatedTitle,
+                    matchedString: section.canonical
+                });
+                seenTargets.add(key);
+            }
+        }
+        uniqueResults.sort((a, b) => {
+            if (a.pageIndex !== b.pageIndex) return a.pageIndex - b.pageIndex;
+            return a.title.localeCompare(b.title);
+        });
+        return uniqueResults;
     }
 }

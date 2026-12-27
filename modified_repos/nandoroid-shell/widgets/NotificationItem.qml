@@ -18,6 +18,9 @@ Item { // Notification item area
     property var notificationObject
     property bool expanded: false
     property bool onlyNotification: false
+    property bool keyboardFocused: false
+    property bool keyboardButtonSelected: false
+    property int keyboardButtonIndex: -1
     property real fontSize: Appearance.font.pixelSize.small
     property real padding: onlyNotification ? 0 : 8 * Appearance.effectiveScale
     property real summaryElideRatio: 0.85
@@ -41,6 +44,53 @@ Item { // Notification item area
         background.anchors.leftMargin = background.anchors.leftMargin; // Break binding
         destroyAnimation.left = left;
         destroyAnimation.running = true;
+    }
+
+    // Action buttons in visual order for keyboard navigation.
+    function keyboardButtons() {
+        var btns = [];
+        if (restartBtn.visible) btns.push(restartBtn);
+        if (viewBtn.visible) btns.push(viewBtn);
+        if (closeBtn.visible) btns.push(closeBtn);
+        for (var i = 0; i < actionRepeater.count; i++) {
+            var b = actionRepeater.itemAt(i);
+            if (b && b.visible) btns.push(b);
+        }
+        if (copyBtn.visible) btns.push(copyBtn);
+        return btns;
+    }
+
+    readonly property Item kbButton: {
+        if (root.keyboardButtonIndex < 0) return null;
+        var btns = root.keyboardButtons();
+        return root.keyboardButtonIndex < btns.length ? btns[root.keyboardButtonIndex] : null;
+    }
+
+    // Re-evaluates on horizontal scroll so the ring tracks the buttons.
+    property double _kbScroll: actionsFlickable ? actionsFlickable.contentX : 0
+    readonly property point kbButtonPos: {
+        root._kbScroll;
+        if (!root.kbButton) return Qt.point(0, 0);
+        // Walk up the parent chain reading x/y directly so the binding stays
+        // reactive to layout animations (e.g. group expansion) — mapToItem
+        // would only capture a single non-tracked snapshot.
+        var x = 0;
+        var y = 0;
+        for (var it = root.kbButton; it && it !== root; it = it.parent) {
+            x += it.x;
+            y += it.y;
+        }
+        return Qt.point(x, y);
+    }
+
+    function ensureButtonVisible() {
+        var btn = root.kbButton;
+        if (!btn) return;
+        var fx = actionsFlickable;
+        var left = btn.x;
+        var right = btn.x + btn.width;
+        if (right > fx.contentX + fx.width) fx.contentX = right - fx.width;
+        else if (left < fx.contentX) fx.contentX = left;
     }
 
     TextMetrics {
@@ -278,7 +328,7 @@ Item { // Notification item area
                                 id: restartBtn
                                 visible: actionRowLayout.isWarning
                                 Layout.fillWidth: true
-                                buttonText: "Restart"
+                                buttonText: I18nService.tr("Restart")
                                 urgency: notificationObject && notificationObject.urgency
                                 colBackground: Appearance.colors.colWarning
                                 colBackgroundHover: Functions.ColorUtils.mix(Appearance.colors.colWarning, "white", 0.85)
@@ -304,8 +354,8 @@ Item { // Notification item area
                                             text: "restart_alt"
                                         }
                                         StyledText {
-                                            text: "Restart"
-                                            font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                            text: I18nService.tr("Restart")
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: parent.parent.parent.width > 60 * Appearance.effectiveScale
                                             color: Appearance.colors.colOnWarning
@@ -318,7 +368,7 @@ Item { // Notification item area
                                 id: viewBtn
                                 visible: actionRowLayout.hasDefaultAction
                                 Layout.fillWidth: true
-                                buttonText: "View"
+                                buttonText: I18nService.tr("View")
                                 urgency: notificationObject && notificationObject.urgency
                                 colBackground: actionRowLayout.btnBg
                                 colBackgroundHover: actionRowLayout.btnHover
@@ -346,8 +396,8 @@ Item { // Notification item area
                                             text: "visibility"
                                         }
                                         StyledText {
-                                            text: "View"
-                                            font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                            text: I18nService.tr("View")
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: parent.parent.parent.width > 60 * Appearance.effectiveScale
                                             color: viewBtn.colText
@@ -359,7 +409,7 @@ Item { // Notification item area
                             NotificationActionButton {
                                 id: closeBtn
                                 Layout.fillWidth: true
-                                buttonText: "Close"
+                                buttonText: I18nService.tr("Close")
                                 urgency: notificationObject && notificationObject.urgency
                                 colBackground: actionRowLayout.btnBg
                                 colBackgroundHover: actionRowLayout.btnHover
@@ -386,8 +436,8 @@ Item { // Notification item area
                                             text: "close"
                                         }
                                         StyledText {
-                                            text: "Close"
-                                            font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                            text: I18nService.tr("Close")
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: parent.parent.parent.width > 60 * Appearance.effectiveScale
                                             color: closeBtn.colText
@@ -420,7 +470,7 @@ Item { // Notification item area
                             NotificationActionButton {
                                 id: copyBtn
                                 Layout.fillWidth: true
-                                buttonText: "Copy"
+                                buttonText: I18nService.tr("Copy")
                                 urgency: notificationObject && notificationObject.urgency
                                 colBackground: actionRowLayout.btnBg
                                 colBackgroundHover: actionRowLayout.btnHover
@@ -459,8 +509,8 @@ Item { // Notification item area
                                             text: "content_copy"
                                         }
                                         StyledText {
-                                            text: "Copy"
-                                            font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                            text: I18nService.tr("Copy")
+                                            font.pixelSize: Appearance.font.pixelSize.smaller
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: parent.parent.parent.width > 60 * Appearance.effectiveScale
                                             color: copyBtn.colText
@@ -474,5 +524,48 @@ Item { // Notification item area
                 }
             }
         }
+    }
+
+    // Keyboard focus ring — shown while the host panel navigates notifications
+    Rectangle {
+        anchors.fill: parent
+        visible: root.keyboardFocused
+        enabled: false
+        z: 300
+        color: "transparent"
+        border.width: Math.max(1, 2 * Appearance.effectiveScale)
+        border.color: Appearance.m3colors.m3primary
+        radius: Appearance.rounding.small
+        opacity: 0.9
+        Behavior on border.color { ColorAnimation { duration: 120 } }
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+    }
+
+    // Keyboard ring for the focused action button
+    Rectangle {
+        id: buttonRing
+        visible: root.keyboardButtonSelected && root.kbButton !== null
+        enabled: false
+        z: 400
+        color: "transparent"
+        border.width: Math.max(1, 2 * Appearance.effectiveScale)
+        border.color: Appearance.m3colors.m3primary
+        // Mirror the wrapped button's own corner shape (+ the ring's gap) so
+        // they stay concentric instead of a hardcoded radius.
+        radius: {
+            const r = (root.kbButton && root.kbButton.buttonRadius !== undefined)
+                ? root.kbButton.buttonRadius + 3 * Appearance.effectiveScale
+                : 8 * Appearance.effectiveScale;
+            return Math.min(r, height / 2);
+        }
+        opacity: 0.9
+        x: root.kbButtonPos.x - 3 * Appearance.effectiveScale
+        y: root.kbButtonPos.y - 3 * Appearance.effectiveScale
+        width: (root.kbButton ? root.kbButton.width : 0) + 6 * Appearance.effectiveScale
+        height: (root.kbButton ? root.kbButton.height : 0) + 6 * Appearance.effectiveScale
+        // No x/y Behaviors — the reactive position must track layout
+        // animations 1:1 or the ring trails behind the expanding card.
+        Behavior on border.color { ColorAnimation { duration: 120 } }
+        Behavior on opacity { NumberAnimation { duration: 120 } }
     }
 }

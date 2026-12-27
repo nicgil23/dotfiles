@@ -15,6 +15,7 @@ Singleton {
     property var _entryCache: ({})
     property var _poolById: ({})
     property list<string> unpinnedOrder: []
+    property int pinVersion: 0
 
     readonly property int _desktopEntryCount: DesktopEntries.applications.values.length
     on_DesktopEntryCountChanged: root._entryCache = ({})
@@ -65,6 +66,10 @@ Singleton {
         return entry;
     }
 
+    function normalizeAppId(appId) {
+        return appId ? String(appId).toLowerCase() : "";
+    }
+
     function isPinned(appId) {
         if (!Config.ready || !appId) return false;
         const target = appId.toLowerCase();
@@ -82,6 +87,7 @@ Singleton {
             pinned.push(appId);
         }
         Config.options.dock.pinnedApps = pinned;
+        root.pinVersion++;
         updateApps();
     }
 

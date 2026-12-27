@@ -37,6 +37,7 @@ singleton SmartAutomation SmartAutomation.qml
 singleton TranslationService TranslationService.qml
 singleton WallhavenService WallhavenService.qml
 singleton WallpaperEngineService WallpaperEngineService.qml
+singleton MpvpaperService MpvpaperService.qml
 singleton NaIveWallpaperService NaIveWallpaperService.qml
 singleton SysCheckService SysCheckService.qml
 singleton Idle Idle.qml
@@ -57,3 +58,4 @@ singleton DialogService DialogService.qml
 singleton ReminderService ReminderService.qml
 singleton AlarmService AlarmService.qml
 singleton SnackbarService SnackbarService.qml
+singleton MatugenPreviewService MatugenPreviewService.qml

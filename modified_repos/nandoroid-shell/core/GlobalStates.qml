@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "../services"
 
 /**
  * Central state management for all NAnDoroid panels.
@@ -51,6 +52,40 @@ Singleton {
     property int dashClockTab: 0
     property bool systemMonitorOpen: false
     property bool regionSelectorOpen: false
+    property bool addNetworkDialogOpen: false
+    property bool networkPasswordDialogOpen: false
+    property var networkPasswordTarget: null
+    property bool networkPasswordEditMode: false
+    function openNetworkPassword(accessPoint) {
+        networkPasswordTarget = accessPoint;
+        networkPasswordDialogOpen = true;
+    }
+    function closeNetworkPassword() {
+        networkPasswordDialogOpen = false;
+        networkPasswordTarget = null;
+        networkPasswordEditMode = false;
+    }
+    function openNetworkPasswordEdit(accessPoint) {
+        networkPasswordTarget = accessPoint;
+        networkPasswordEditMode = true;
+        networkPasswordDialogOpen = true;
+    }
+    property var networkDetailsTarget: null
+    function openNetworkDetails(accessPoint) {
+        bluetoothDetailsTarget = null;
+        networkDetailsTarget = accessPoint;
+    }
+    function closeNetworkDetails() {
+        networkDetailsTarget = null;
+    }
+    property var bluetoothDetailsTarget: null
+    function openBluetoothDetails(device) {
+        networkDetailsTarget = null;
+        bluetoothDetailsTarget = device;
+    }
+    function closeBluetoothDetails() {
+        bluetoothDetailsTarget = null;
+    }
     property bool overviewOpen: false
     property bool datePickerOpen: false
     property string datePickerCurrentDate: ""
@@ -78,6 +113,9 @@ Singleton {
     property var activeMediaNotchScreen: null
     property var activeTrayItem: null
     property var activeScreen: Quickshell.screens[0]
+    property bool osdVolumeOpen: false
+    property string osdIndicatorType: "volume"
+    property list<real> visualizerPoints: CavaService.values
     property string wallpaperSelectorTarget: "desktop" // "desktop" or "lock"
 
     // ── Todo Deadline Data (populated by DashNotepad) ──

@@ -1,4 +1,5 @@
 ClippedProgressBar ClippedProgressBar.qml
+StyledCheckbox StyledCheckbox.qml
 CustomIcon CustomIcon.qml
 DragManager DragManager.qml
 DashedBorder DashedBorder.qml
@@ -16,6 +17,7 @@ StyledFlickable StyledFlickable.qml
 FocusedScrollMouseArea FocusedScrollMouseArea.qml
 StyledScrollBar StyledScrollBar.qml
 StyledSlider StyledSlider.qml
+StyledStepper StyledStepper.qml
 StyledText StyledText.qml
 StyledToolTip StyledToolTip.qml
 StyledToolTipContent StyledToolTipContent.qml
@@ -63,13 +65,19 @@ DesktopMediaWidget DesktopMediaWidget.qml
 DesktopSystemMonitorWidget DesktopSystemMonitorWidget.qml
 DesktopWeatherWidget DesktopWeatherWidget.qml
 DesktopCurrencyWidget DesktopCurrencyWidget.qml
+DesktopGithubWidget DesktopGithubWidget.qml
 DatePicker DatePicker.qml
 TimePicker TimePicker.qml
 StyledTextInput StyledTextInput.qml
 WifiAuthForm WifiAuthForm.qml
 FloatingActionButton FloatingActionButton.qml
 GappedCircularProgress GappedCircularProgress.qml
+StyledDropShadow StyledDropShadow.qml
 StyledTabBar StyledTabBar.qml
+VideoThumbnail VideoThumbnail.qml
+StyledNavigationRail 1.0 StyledNavigationRail.qml
+StyledBadge StyledBadge.qml
+MaterialLoadingIndicator 1.0 MaterialLoadingIndicator.qml
 DialogCheatsheet DialogCheatsheet.qml
 NetworkIcon NetworkIcon.qml
 StyledIndeterminateProgressBar StyledIndeterminateProgressBar.qml

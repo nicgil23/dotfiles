@@ -52,6 +52,8 @@ import "panels/Onboarding"
 import "panels/FloatingLyrics"
 import "panels/DatePicker"
 import "panels/TimePicker"
+import "panels/Settings"
+import "panels/NetworkDialog"
 
 import QtQuick
 import Quickshell
@@ -153,6 +155,10 @@ ShellRoot {
             GlobalStates.wallpaperSelectorTarget = "lock";
             GlobalStates.wallpaperSelectorOpen = true;
         }
+
+        function toggle() {
+            GlobalStates.wallpaperSelectorOpen = !GlobalStates.wallpaperSelectorOpen;
+        }
     }
 
     IpcHandler {
@@ -215,6 +221,16 @@ ShellRoot {
     DialogPanel {}
     DatePickerPanel {}
     TimePickerPanel {}
+    Loader {
+        active: GlobalStates.addNetworkDialogOpen
+        asynchronous: false
+        sourceComponent: AddNetworkPanel {}
+    }
+    Loader {
+        active: GlobalStates.networkPasswordDialogOpen
+        asynchronous: false
+        sourceComponent: NetworkPasswordPanel {}
+    }
 
     IpcHandler {
         target: "launcher"

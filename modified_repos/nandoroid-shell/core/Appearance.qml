@@ -292,7 +292,7 @@ Singleton {
             ? (Config.options.statusBar.backgroundStyle ?? 0) === 1
             : false
 
-        // Gradient is only active when backgroundStyle != 1 AND useGradient = true
+        // Gradient is only active when no background is shown AND useGradient = true
         readonly property bool statusBarGradientActive: !statusBarAlwaysSolid
             && (Config.ready && Config.options.statusBar ? (Config.options.statusBar.useGradient ?? true) : true)
 
@@ -469,7 +469,11 @@ Singleton {
         readonly property var screen: Quickshell.screens[0]
         readonly property real scale: root.effectiveScale
 
-        property real statusBarHeight: 40 * scale
+        property real statusBarHeight: (Config.ready ? (Config.options.statusBar?.height ?? 40) : 40) * scale
+        readonly property real statusBarHeightM3: Math.round(48 * scale)
+        readonly property real statusBarHeightCurrent: (Config.ready && Config.options.statusBar?.moduleStyle === "m3")
+            ? statusBarHeightM3
+            : statusBarHeight
         property real touchTarget: 48 * scale
         property real elevationMargin: 12 * scale
         

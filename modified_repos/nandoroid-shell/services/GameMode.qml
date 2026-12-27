@@ -17,13 +17,34 @@ Singleton {
         ? "~/.config/hypr/nandoroid/user_persistence.lua"
         : "~/.config/hypr/nandoroid/user_persistence.conf"
 
+    property int _prevNotifMode: 0
+
     function toggle() {
         root.active = !root.active
-        // Synchronize with Do Not Disturb
-        Notifications.silent = root.active
+        const autoDnd = Config.ready ? (Config.options.gameModeState.autoDnd ?? true) : true;
+        const keepAwake = Config.ready ? (Config.options.gameModeState.keepAwake ?? true) : true;
+        const autoPerformance = Config.ready ? (Config.options.gameModeState.autoPerformance ?? true) : true;
         
         if (root.active) {
+            if (Config.ready) {
+                root._prevNotifMode = Notifications.mode;
+                Config.options.gameModeState.prevSilent = Notifications.silent;
+                Config.options.gameModeState.prevCaffeine = Config.options.quickSettings.caffeineActive;
+                Config.options.gameModeState.prevPowerProfile = PowerProfileService.currentProfile;
+            }
+            if (autoDnd) {
+                Notifications.mode = 2;
+            }
+            if (keepAwake && Config.ready) {
+                Config.options.quickSettings.caffeineActive = true;
+            }
+            if (autoPerformance) {
+                PowerProfileService.setProfile("performance");
+            }
             // --- 1. HANDLE WALLPAPER (OPTIMIZATION) ---
+            if (MpvpaperService.active) {
+                MpvpaperService.stop();
+            }
             const livePath = Config.options.appearance.background.liveWallpaperPath;
             if (WallpaperEngineService.isRunning || (livePath && livePath !== "")) {
                 // Store the current live wallpaper path for persistence
@@ -114,6 +135,18 @@ Singleton {
             }
 
         } else {
+            const autoDnd = Config.ready ? (Config.options.gameModeState.autoDnd ?? true) : true;
+            const keepAwake = Config.ready ? (Config.options.gameModeState.keepAwake ?? true) : true;
+            const autoPerformance = Config.ready ? (Config.options.gameModeState.autoPerformance ?? true) : true;
+            if (autoDnd) {
+                Notifications.mode = root._prevNotifMode;
+            }
+            if (keepAwake && Config.ready) {
+                Config.options.quickSettings.caffeineActive = Config.options.gameModeState.prevCaffeine;
+            }
+            if (autoPerformance && Config.options.gameModeState.prevPowerProfile) {
+                PowerProfileService.setProfile(Config.options.gameModeState.prevPowerProfile);
+            }
             // --- 1. REVERT WALLPAPER ---
             if (Config.options.gameModeState.previousLiveWallpaperPath !== "") {
                 // Restore live wallpaper path to Config
@@ -229,7 +262,6 @@ Singleton {
     }
 
     onActiveChanged: {
-        Notifications.silent = root.active;
         updateStatusBar();
     }
 

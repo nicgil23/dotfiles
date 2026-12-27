@@ -250,14 +250,26 @@ Singleton {
 
     function getValidPlayers() {
         if (!Mpris.players || !Mpris.players.values) return [];
+        const buses = Mpris.players.values.map(p => (p.dbusName || "").toLowerCase());
+        const integrationLive = buses.some(b => b.includes("plasma-browser-integration"));
+        const dropNativeBrowsers = integrationLive || root.hasPlasmaIntegration;
+        const filterDupes = !Config.ready || (Config.options.media?.filterDuplicatePlayers ?? true);
+        const browserPrefixes = [
+            "org.mpris.mediaplayer2.firefox", "org.mpris.mediaplayer2.zen", "org.mpris.mediaplayer2.floorp",
+            "org.mpris.mediaplayer2.chromium", "org.mpris.mediaplayer2.chrome", "org.mpris.mediaplayer2.google-chrome",
+            "org.mpris.mediaplayer2.brave", "org.mpris.mediaplayer2.vivaldi", "org.mpris.mediaplayer2.opera",
+            "org.mpris.mediaplayer2.edge", "org.mpris.mediaplayer2.msedge"
+        ];
         let valid = Mpris.players.values.filter(p => {
-            if (p.dbusName && p.dbusName.startsWith('org.mpris.MediaPlayer2.playerctld')) return false;
-            // Native browsers without integration or duplicates
-            if (root.hasPlasmaIntegration && p.dbusName && (p.dbusName.startsWith('org.mpris.MediaPlayer2.firefox') || p.dbusName.startsWith('org.mpris.MediaPlayer2.chromium') || p.dbusName.startsWith('org.mpris.MediaPlayer2.brave'))) return false;
+            const bus = (p.dbusName || "").toLowerCase();
+            if (bus.startsWith("org.mpris.mediaplayer2.playerctld")) return false;
+            if (filterDupes && dropNativeBrowsers && browserPrefixes.some(prefix => bus.startsWith(prefix))) return false;
             // Ghost buses from chromium/brave usually have entirely blank metadata
             if ((p.trackTitle || "") === "" && (p.trackArtist || "") === "" && (p.trackArtUrl || "") === "") return false;
             return true;
         });
+
+        if (!filterDupes) return valid;
 
         // Deduplicate browser proxy buses (e.g. native brave vs plasma-browser-integration)
         let unique = [];

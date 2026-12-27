@@ -205,7 +205,7 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent | Popup.CloseOnPressOutside
         
         background: Item {
-            visible: root.filteredModel.length > 0 || root.actionText !== ""
+            visible: (root.filteredModel && root.filteredModel.length > 0) || root.actionText !== ""
             
             StyledRectangularShadow {
                 target: popupBgRect

@@ -34,6 +34,7 @@ ColumnLayout {
     readonly property bool isPskOrWep: securityType === "psk" || securityType === "wep"
     readonly property bool needsPhase2: isEnterprise && (eapMethod === "PEAP" || eapMethod === "TTLS")
     readonly property bool isTls: isEnterprise && eapMethod === "TLS"
+    readonly property string currentPassword: passwordInput.text
 
     readonly property int fieldHeight: (compact ? 40 : 48) * Appearance.effectiveScale
     readonly property int fieldRadius: (compact ? 14 : 12) * Appearance.effectiveScale
@@ -53,6 +54,7 @@ ColumnLayout {
     signal submitted()
     signal cancelled()
     signal moreOptionsClicked()
+    signal enterPressed()
 
     spacing: (compact ? 8 : 12) * Appearance.effectiveScale
 
@@ -311,7 +313,9 @@ ColumnLayout {
                     ? "Private key password (optional)"
                     : (root.securityType === "wep" ? "Enter WEP key..." : "Enter password...")
                 onAccepted: {
-                    if (root.canConnect && root.showConnectButton) root.submit();
+                    if (!root.canConnect) return;
+                    if (root.showConnectButton) root.submit();
+                    else root.enterPressed();
                 }
             }
 

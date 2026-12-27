@@ -31,6 +31,90 @@ Singleton {
     property int _pendingCount: 0
     property bool _cacheLoaded: false
 
+    // ── Derived data (API used by the v1.6 DesktopGithubWidget) ──
+    readonly property string errorMessage: root.errorMsg
+    readonly property var user: ({
+        login: root.profile ? (root.profile.login || "") : "",
+        name: root.profile ? (root.profile.name || root.profile.login || "") : "",
+        avatarUrl: root.profile ? (root.profile.avatar_url || "") : "",
+        bio: root.profile ? (root.profile.bio || "") : "",
+        followers: root.profile ? (root.profile.followers || 0) : 0,
+        following: root.profile ? (root.profile.following || 0) : 0,
+        publicRepos: root.profile ? (root.profile.public_repos || 0) : 0
+    })
+    readonly property int totalStars: {
+        let s = 0;
+        for (const r of (root.repos || [])) s += (r && r.stargazers_count) ? r.stargazers_count : 0;
+        return s;
+    }
+    readonly property int totalContributions: root.totalContribs
+    // contributionDays: flat raw counts, index 0 = gridStartDate (a Sunday)
+    property var contributionDays: []
+    property string gridStartDate: ""
+    property int streak: 0
+
+    function _fmtDate(d) {
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+
+    // Flattens the GraphQL calendar (Sun-first weeks, last day = today).
+    // Older caches lack per-day `date`, so dates are derived from today.
+    function _rebuildDerived() {
+        const weeks = root.contribWeeks || [];
+        const days = [];
+        for (const w of weeks) {
+            for (const d of (w.contributionDays || [])) days.push(d);
+        }
+        if (days.length === 0) {
+            root.contributionDays = [];
+            root.gridStartDate = "";
+            root.streak = 0;
+            return;
+        }
+        let start;
+        if (days[0].date) {
+            const p = String(days[0].date).split("-");
+            start = new Date(+p[0], +p[1] - 1, +p[2]);
+        } else {
+            start = new Date();
+            start.setHours(0, 0, 0, 0);
+            start.setDate(start.getDate() - (days.length - 1));
+        }
+        root.gridStartDate = root._fmtDate(start);
+        root.contributionDays = days.map(d => Number(d.contributionCount) || 0);
+
+        // Current streak: count back from today (allow today to still be 0).
+        const counts = root.contributionDays;
+        let i = counts.length - 1;
+        if (i >= 0 && counts[i] === 0) i--;
+        let s = 0;
+        while (i >= 0 && counts[i] > 0) { s++; i--; }
+        root.streak = s;
+    }
+    onContribWeeksChanged: root._rebuildDerived()
+
+    function refresh() {
+        root.fetch(true);
+    }
+
+    // Keep the desktop widget fed (cache TTL still applies in fetch()).
+    readonly property bool widgetEnabled: Config.ready
+        && Config.options.appearance && Config.options.appearance.githubWidget
+        && Config.options.appearance.githubWidget.showOnDesktop
+
+    Timer {
+        id: autoRefreshTimer
+        interval: 30 * 60 * 1000
+        running: root.widgetEnabled && root._cacheLoaded && root.username !== ""
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.fetch(false)
+    }
+
+    onTokenChanged: {
+        if (root.widgetEnabled && root.username) Qt.callLater(() => root.fetch(true));
+    }
+
     function _saveCache() {
         if (!root.username || !root.profile) return;
         const payload = JSON.stringify({
@@ -89,6 +173,7 @@ Singleton {
             root.contribWeeks = [];
             root.totalContribs = 0;
             root._fetchedAt = 0;
+            if (root.widgetEnabled) Qt.callLater(() => root.fetch(false));
         }
     }
 
@@ -139,8 +224,8 @@ Singleton {
     Process {
         id: reposProc
         command: root.token !== ""
-            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=6"]
-            : ["curl", "-sf", "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=6"]
+            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=100"]
+            : ["curl", "-sf", "https://api.github.com/users/" + root.username + "/repos?sort=updated&per_page=100"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -155,7 +240,7 @@ Singleton {
     Process {
         id: contribProc
         command: root.token !== ""
-            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "-X", "POST", "-d", JSON.stringify({ query: `query { user(login: "${root.username}") { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { contributionCount color } } } } } }` }), "https://api.github.com/graphql"]
+            ? ["curl", "-sf", "-H", "Authorization: token " + root.token, "-X", "POST", "-d", JSON.stringify({ query: `query { user(login: "${root.username}") { contributionsCollection { contributionCalendar { totalContributions weeks { contributionDays { contributionCount color date } } } } } }` }), "https://api.github.com/graphql"]
             : ["true"]
         stdout: StdioCollector {
             onStreamFinished: {

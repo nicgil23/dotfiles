@@ -445,6 +445,9 @@ Singleton {
         } else {
             WallpaperEngineService.ensureStopped();
         }
+        if (MpvpaperService.active) {
+            MpvpaperService.stop();
+        }
         const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString()
         Config.options.appearance.background.wallpaperPath = "file://" + cleanPath
         
@@ -671,9 +674,12 @@ Singleton {
         return root.basicThemes.find(t => t.file === fileName);
     }
 
-    function selectForLockscreen(path) {
+    function selectForLockscreen(path, enableSeparate = true) {
         const cleanPath = path.toString().startsWith("file://") ? path.toString().substring(7) : path.toString()
         Config.options.lock.wallpaperPath = "file://" + cleanPath
+        if (enableSeparate !== false && Config.ready && Config.options.lock) {
+            Config.options.lock.useSeparateWallpaper = true;
+        }
 
         if (cleanPath === matugenProc.filePath) {
             // Same wallpaper as desktop — reuse desktop colors, skip duplicate matugen run

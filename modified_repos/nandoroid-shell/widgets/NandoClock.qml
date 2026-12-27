@@ -65,6 +65,7 @@ Item {
                 case "stacked": return "clock/StackedClock.qml"
                 case "text": return "clock/TextClock.qml"
                 case "pill": return "clock/PillClock.qml"
+                case "pixel": return "clock/PixelClock.qml"
                 case "digital":
                 default: return "clock/DigitalClock.qml"
             }

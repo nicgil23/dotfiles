@@ -28,13 +28,16 @@ Item {
     // ── Style Properties ──
     property color color: "transparent"
     property bool hasShadow: false
-    property real minHeight: 0
     property var maxRadius: undefined
     property real fullRadius: maxRadius !== undefined ? maxRadius : (implicitHeight > 0 ? implicitHeight / 2 : 20 * Appearance.effectiveScale)
-    property real smallRadius: Appearance.rounding.unsharpenmore || (6 * Appearance.effectiveScale)
-    
+    property real groupRadius: 20 * Appearance.effectiveScale // Tidy outer radius for grouped (non-standalone) cards
+    property real smallRadius: 8 * Appearance.effectiveScale // M3 Connected Button Group inner radius for Size M
+
     implicitWidth: 40 * Appearance.effectiveScale
     implicitHeight: 40 * Appearance.effectiveScale
+
+    property real minHeight: 64 * Appearance.effectiveScale
+    Layout.preferredHeight: minHeight > 0 ? Math.max(minHeight, implicitHeight) : implicitHeight
     
     // ── Auto-Detection Logic ──
     property bool isFirst: forceFirst !== undefined ? forceFirst : _autoIsFirst
@@ -87,7 +90,7 @@ Item {
     }
 
     function notifySiblings() {
-        updatePosition();
+        root.updatePosition();
         if (!parent) return;
         let pChildren = parent.children;
         if (!pChildren) return;
@@ -117,30 +120,34 @@ Item {
         // If user manually set one boundary but not the other, they imply it's part of a group.
         if (forceFirst === true && forceLast === false) return false;
         if (forceFirst === false && forceLast === true) return false;
-        
+
+        // Both explicitly true → definitively a single standalone item.
+        if (forceFirst === true && forceLast === true) return true;
+
         return isFirst && isLast;
     }
     
     // ── Radius Logic ──
+    readonly property real outerRadius: maxRadius !== undefined ? maxRadius : groupRadius
     readonly property real rTopLeft: {
         if ((active && pillOnActive) || isStandalone || forcePill) return fullRadius;
-        if (orientation === Qt.Horizontal) return isFirst ? fullRadius : smallRadius;
-        return isFirst ? fullRadius : smallRadius;
+        if (orientation === Qt.Horizontal) return isFirst ? outerRadius : smallRadius;
+        return isFirst ? outerRadius : smallRadius;
     }
     readonly property real rTopRight: {
         if ((active && pillOnActive) || isStandalone || forcePill) return fullRadius;
-        if (orientation === Qt.Horizontal) return isLast ? fullRadius : smallRadius;
-        return isFirst ? fullRadius : smallRadius;
+        if (orientation === Qt.Horizontal) return isLast ? outerRadius : smallRadius;
+        return isFirst ? outerRadius : smallRadius;
     }
     readonly property real rBottomLeft: {
         if ((active && pillOnActive) || isStandalone || forcePill) return fullRadius;
-        if (orientation === Qt.Horizontal) return isFirst ? fullRadius : smallRadius;
-        return isLast ? fullRadius : smallRadius;
+        if (orientation === Qt.Horizontal) return isFirst ? outerRadius : smallRadius;
+        return isLast ? outerRadius : smallRadius;
     }
     readonly property real rBottomRight: {
         if ((active && pillOnActive) || isStandalone || forcePill) return fullRadius;
-        if (orientation === Qt.Horizontal) return isLast ? fullRadius : smallRadius;
-        return isLast ? fullRadius : smallRadius;
+        if (orientation === Qt.Horizontal) return isLast ? outerRadius : smallRadius;
+        return isLast ? outerRadius : smallRadius;
     }
 
     // Mask Source declared as a sibling to ensure stable rendering and antialiasing

@@ -114,6 +114,7 @@ Singleton {
                     property string lockscreenTimeFont: ""
                     property string lockscreenDateFont: ""
                 }
+                property list<string> widgetZ: []
                 property JsonObject atAGlance: JsonObject {
                     property bool show: false
                     property bool showGreeting: true
@@ -139,6 +140,7 @@ Singleton {
                     property string matugenThemeFile: ""
                     property string matugenSource: "desktop"
                     property string liveWallpaperPath: ""
+                    property string liveWallpaperBackend: "" // "wallpaperengine" | "mpvpaper" | ""
                     property bool autoCycleEnabled: false
                     property string autoCycleDirectory: Directories.home + "/Pictures/Wallpapers"
                     property int autoCycleInterval: 30 
@@ -147,11 +149,16 @@ Singleton {
                     property bool showCava: false
                     property real cavaOpacity: 0.15
                     property int cavaBars: 128
+                    property string cavaStyle: "wave" // "wave" | "bars" | "mirror" | "aurora" | "dots"
+                    property real cavaSensitivity: 1
+                    property int cavaHeight: 260
+                    property string cavaColorSource: "theme" // "theme" | "cover"
                     property bool showGrid: false
                     property int gridSpacing: 12
                     property bool showSnapLines: true
                     property string transition: "random"
-                    property list<string> randomTransitionPool: ["Doom", "Peel", "circle", "circlePit", "circleSelect", "magic", "pixelate", "stripes", "transition", "sweep", "expand"]
+                    property string wallpaperTransition: "random"
+                    property list<string> randomTransitionPool: ["Doom", "Peel", "circle", "circlePit", "circleSelect", "magic", "pixelate", "stripes", "transition", "sweep", "expand", "crt", "dissolve", "glitch", "ripple", "shatter"]
                 }
                 property JsonObject screenCorners: JsonObject {
                     property int mode: 1
@@ -291,6 +298,14 @@ Singleton {
                         property string dateColorStyle: "primary"
                         property string pillColorStyle: "surfaceContainerHigh"
                     }
+                    property JsonObject pixel: JsonObject {
+                        property bool isVertical: true
+                        property int size: 100
+                    }
+                    property JsonObject pixelLocked: JsonObject {
+                        property bool isVertical: true
+                        property int size: 100
+                    }
                 }
                 
                 property JsonObject mediaWidget: JsonObject {
@@ -303,6 +318,7 @@ Singleton {
                     property real desktopRightX: -1
                     property bool showLyrics: false
                     property string sizeMode: "3x2" // Supports "3x2", "2x2"
+                    property string style: "default" // Supports "default", "art"
                 }
 
                 property JsonObject systemMonitor: JsonObject {
@@ -333,6 +349,14 @@ Singleton {
                     property string quote2: "EUR"
                     property string quote3: "JPY"
                     property string quote4: "GBP"
+                }
+
+                property JsonObject githubWidget: JsonObject {
+                    property bool showOnDesktop: false
+                    property bool locked: false
+                    property string sizeMode: "2x1"
+                    property real desktopX: -1
+                    property real desktopY: -1
                 }
                 
                 property JsonObject lyrics: JsonObject {
@@ -394,6 +418,7 @@ Singleton {
                 property string systemMonitorStyle: "outline"
                 property string textColorMode: "adaptive" 
                 property bool useGradient: true
+                // 0: Off | 1: Full | 2: Hug | 3: Adaptive (tiled windows only)
                 property int backgroundStyle: 0
                 property bool roundedCorners: true
                 property int backgroundCornerRadius: 20
@@ -403,6 +428,10 @@ Singleton {
                 property bool trayMonochromeIcons: false
                 property bool showVolumeIndicator: true
                 property string volumeIndicatorMode: "mutedOnly"
+                property JsonObject pcIsland: JsonObject {
+                    property string visualizerStyle: "dots" // "dots", "wave", "none"
+                    property bool showMediaControls: false
+                }
             }
 
             // --- Quick Settings ---
@@ -441,6 +470,7 @@ Singleton {
                 property int autoHideMode: 0 
                 property bool showOnlyInDesktop: true
                 property int backgroundStyle: 1 
+                property bool attachedRoundCorner: true
                 property int hoverRegionHeight: 5
                 property bool pinnedOnStartup: false
                 property bool monochromeIcons: true
@@ -454,6 +484,7 @@ Singleton {
                 property bool showMedia: true
                 property bool showLauncher: true
                 property bool showOverview: true
+                property int previewThreshold: 3
             }
 
             // --- Power Profile ---
@@ -481,10 +512,16 @@ Singleton {
             }
 
             // --- Overview Panel ---
-            property QtObject overview: QtObject {
+            property JsonObject overview: JsonObject {
+                property bool enable: true
+                property string style: "default" // "default" | "niri"
+                property real scale: 0.15
+                property real niriScale: 0.5
                 property int rows: 2
                 property int columns: 5
-                property real scale: 0.15
+                property bool orderRightLeft: false
+                property bool orderBottomUp: false
+                property bool centerIcons: true
                 property real workspaceSpacing: 10
             }
 
@@ -517,6 +554,7 @@ Singleton {
                 property string filePrefix: "?"
                 property string commandPrefix: ">"
                 property string toolsPrefix: "."
+                property string settingsPrefix: "<"
                 property string iconShape: "Square"
                 property bool enableGrouping: false
                 property bool enableUsageTracking: true
@@ -533,6 +571,10 @@ Singleton {
                 property bool useSeparateWallpaper: false
                 property bool showCava: true
                 property real cavaOpacity: 0.15
+                property string cavaStyle: "wave" // "wave" | "bars" | "mirror" | "aurora" | "dots"
+                property real cavaSensitivity: 1
+                property int cavaHeight: 260
+                property string cavaColorSource: "theme" // "theme" | "cover"
                 property bool showClock: true
                 property bool showMediaCard: true
                 property bool showWeather: true
@@ -568,6 +610,7 @@ Singleton {
             // --- Media ---
             property JsonObject media: JsonObject {
                 property string priority: ""
+                property bool filterDuplicatePlayers: true
                 property bool showMediaCard: true
                 property bool enableMediaHover: true
                 property string notchMediaStyle: "mini" 
@@ -632,6 +675,15 @@ Singleton {
                 property bool noPbo: false
             }
 
+            // --- mpvpaper (Video Wallpaper) ---
+            property JsonObject mpvpaper: JsonObject {
+                property int volume: 15
+                property bool mute: false
+                property bool autoPause: true
+                property string scaling: "fill"
+                property real speed: 1.0
+            }
+
             // --- Interactions ---
             property JsonObject interactions: JsonObject {
                 property JsonObject desktop: JsonObject {
@@ -643,6 +695,12 @@ Singleton {
             property JsonObject gameModeState: JsonObject {
                 property string previousLiveWallpaperPath: ""
                 property string previousLayout: ""
+                property bool autoDnd: true
+                property bool keepAwake: true
+                property bool autoPerformance: true
+                property bool prevSilent: false
+                property bool prevCaffeine: false
+                property string prevPowerProfile: "daily"
             }
         }
     }

@@ -17,7 +17,12 @@ Singleton {
     property var wiredConnections: []
 
     property bool wifiEnabled: false
-    onWifiEnabledChanged: if (wifiEnabled) update()
+    onWifiEnabledChanged: {
+        if (wifiEnabled) {
+            update();
+            wifiDeviceProc.exec(wifiDeviceProc.command);
+        }
+    }
     
     // WARP VPN properties
     property bool warpConnected: false
@@ -78,21 +83,21 @@ Singleton {
     property string materialSymbol: root.ethernet
         ? "lan"
         : root.wifiEnabled
-            ? (
-                root.networkStrength > 83 ? "signal_wifi_4_bar" :
-                root.networkStrength > 67 ? "network_wifi" :
-                root.networkStrength > 50 ? "network_wifi_3_bar" :
-                root.networkStrength > 33 ? "network_wifi_2_bar" :
-                root.networkStrength > 17 ? "network_wifi_1_bar" :
-                "signal_wifi_0_bar"
-            )
-            : (root.wifiStatus === "connecting")
-                ? "signal_wifi_statusbar_not_connected"
-                : (root.wifiStatus === "disconnected")
-                    ? "wifi_off"
-                    : (root.wifiStatus === "disabled")
-                        ? "signal_wifi_off"
-                        : "signal_wifi_bad"
+            ? (root.wifiStatus === "connected" || root.wifiStatus === "limited" || root.wifiStatus === "portal")
+                ? (root.networkStrength > 66 ? "wifi" :
+                   root.networkStrength > 33 ? "wifi_2_bar" :
+                   root.networkStrength > 0 ? "wifi_1_bar" :
+                   "")
+                : (root.wifiStatus === "connecting")
+                    ? "wifi_password"
+                    : "wifi_off"
+            : "wifi_off"
+
+    property string materialSymbolBackground: root.ethernet
+        ? ""
+        : root.wifiEnabled && (root.wifiStatus === "connected" || root.wifiStatus === "connecting" || root.wifiStatus === "limited" || root.wifiStatus === "portal")
+            ? "wifi"
+            : ""
 
     // Control
     function enableWifi(enabled = true) {
@@ -267,10 +272,6 @@ Singleton {
             'ssid="$1"; shift; nmcli connection delete id "$ssid" >/dev/null 2>&1 || true; nmcli "$@" && nmcli connection up id "$ssid"',
             "sh", ssid
         ].concat(args));
-    }
-
-    function openAdvancedSettings() {
-        advancedSettingsProc.start();
     }
 
     function getSavedPassword(ssid) {
@@ -497,28 +498,116 @@ Singleton {
         }
     }
 
+    property bool advEditorAvailable: false
+    Process {
+        id: advEditorCheckProc
+        command: ["sh", "-c", "command -v nm-connection-editor >/dev/null 2>&1 && echo yes || echo no"]
+        stdout: StdioCollector {
+            onStreamFinished: root.advEditorAvailable = text.trim() === "yes"
+        }
+    }
+
+    function openAdvancedSettings() {
+        if (advEditorAvailable) {
+            Quickshell.execDetached(["nm-connection-editor"]);
+        } else {
+            Quickshell.execDetached(["kitty", "-e", "nmtui"]);
+        }
+    }
+
+    function updateConnectionPassword(ssid, password, reconnect) {
+        pendingReconnectSsid = reconnect ? ssid : "";
+        modifyPskProc.exec(["nmcli", "connection", "modify", "id", ssid, "802-11-wireless-security.psk", password]);
+    }
+
+    property string pendingReconnectSsid: ""
+    Process {
+        id: modifyPskProc
+        onExited: {
+            if (root.pendingReconnectSsid !== "") {
+                savedUpProc.exec(["nmcli", "connection", "up", "id", root.pendingReconnectSsid]);
+                root.pendingReconnectSsid = "";
+            }
+            root.update();
+        }
+    }
+
+    function connectSavedNetwork(ssid) {
+        savedUpProc.exec(["nmcli", "connection", "up", "id", ssid]);
+    }
+
+    Process { id: savedUpProc; onExited: root.update() }
+
+    property string wifiDevice: ""
+    property var wifiDetails: ({})
+
+    function fetchWifiDetails() {
+        if (root.wifiDevice === "") {
+            wifiDeviceProc.exec(wifiDeviceProc.command);
+            return;
+        }
+        wifiDetailsProc.exec(["nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR", "device", "show", root.wifiDevice]);
+    }
+
+    Process {
+        id: wifiDeviceProc
+        command: ["sh", "-c", `nmcli -t -f DEVICE,TYPE,STATE d | awk -F: '{if ($2=="wifi") {if (first=="") first=$1; if ($3=="connected") {print $1; found=1; exit}}} END {if (!found && first!="") print first}'`]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const dev = text.trim().split("\n")[0] || "";
+                root.wifiDevice = dev;
+                if (dev !== "") {
+                    wifiDetailsProc.exec(["nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR", "device", "show", dev]);
+                } else {
+                    root.wifiDetails = {};
+                }
+            }
+        }
+    }
+
+    Process {
+        id: wifiDetailsProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.trim().split("\n");
+                const details = {};
+                lines.forEach(line => {
+                    const idx = line.indexOf(":");
+                    if (idx !== -1) {
+                        details[line.substring(0, idx).toLowerCase()] = line.substring(idx + 1);
+                    }
+                });
+                root.wifiDetails = details;
+            }
+        }
+    }
+
     Process {
         id: updateSavedConnections
-        command: ["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT-PRIORITY,UUID,DEVICE", "connection", "show"]
+        command: ["nmcli", "-t", "-f", "NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY,UUID,DEVICE", "connection", "show"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.trim().split("\n");
                 const names = [];
                 const wired = [];
                 const priorities = {};
+                const autoconn = {};
                 lines.forEach(line => {
                     const parts = line.split(":");
                     if (parts.length >= 2) {
                         const name = parts[0];
                         const type = parts[1];
-                        const priority = parts[2] ? parseInt(parts[2]) : 0;
-                        const uuid = parts[3];
-                        const device = parts[4];
+                        const ac = parts[2];
+                        const priority = parts[3] ? parseInt(parts[3]) : 0;
+                        const uuid = parts[4];
+                        const device = parts[5];
 
                         if (type === "802-11-wireless") {
                             names.push(name);
                             priorities[name] = priority;
+                            autoconn[name] = (ac !== "no");
                         } else if (type === "802-3-ethernet") {
+                            autoconn[name] = (ac !== "no");
                             wired.push({
                                 name: name,
                                 type: type,
@@ -532,15 +621,19 @@ Singleton {
                 });
                 root.savedConnections = names;
                 root.savedPriorities = priorities;
+                root.savedAutoConnect = autoconn;
                 root.wiredConnections = wired;
             }
         }
     }
 
     property var savedPriorities: ({})
+    property var savedAutoConnect: ({})
 
     Component.onCompleted: {
         update()
+        wifiDeviceProc.exec(wifiDeviceProc.command);
+        advEditorCheckProc.exec(advEditorCheckProc.command);
         // Initial check; warpMonitor starts automatically after detection.
         warpInitProc.running = true
     }

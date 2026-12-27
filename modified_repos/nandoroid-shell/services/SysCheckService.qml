@@ -90,6 +90,12 @@ Singleton {
         checkProcess.running = true;
     }
 
+    function cancel() {
+        checkProcess.running = false;
+        root.isChecking = false;
+        root._pendingCheck = false;
+    }
+
     function _maybeStartPending() {
         if (root._depsLoaded && root._cacheLoaded && root._pendingCheck) {
             root._pendingCheck = false;
