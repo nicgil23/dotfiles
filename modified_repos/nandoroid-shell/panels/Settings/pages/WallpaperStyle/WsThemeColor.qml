@@ -24,33 +24,42 @@ ColumnLayout {
         spacing: 16 * Appearance.effectiveScale
 
         SegmentedWrapper {
+            id: darkModeCard
             Layout.fillWidth: true
-            implicitHeight: themeToggleRow.implicitHeight + (36 * Appearance.effectiveScale)
-            maxRadius: 20 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, themeToggleRow.implicitHeight)
             color: Appearance.m3colors.m3surfaceContainerHigh
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: darkModeCard.rTopLeft
+                topRightRadius: darkModeCard.rTopRight
+                bottomLeftRadius: darkModeCard.rBottomLeft
+                bottomRightRadius: darkModeCard.rBottomRight
+                onClicked: Wallpapers.toggleDarkMode()
+            }
 
             RowLayout {
                 id: themeToggleRow
                 anchors.fill: parent
-                anchors.margins: 16 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                RowLayout {
-                    spacing: 16 * Appearance.effectiveScale
-                    Layout.preferredWidth: 70 * Appearance.effectiveScale
-                    MaterialSymbol {
-                        text: Config.options.appearance.background.darkmode ? "dark_mode" : "light_mode"
-                        iconSize: 24 * Appearance.effectiveScale
-                        color: Appearance.colors.colPrimary
-                    }
-                    StyledText {
-                        text: "Dark theme"
-                        color: Appearance.colors.colOnLayer1
-                        Layout.fillWidth: true
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
+                spacing: 16 * Appearance.effectiveScale
 
-                Item { Layout.fillWidth: true }
+                MaterialSymbol {
+                    text: Config.options.appearance.background.darkmode ? "dark_mode" : "light_mode"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Dark theme")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
 
                 AndroidToggle {
                     checked: Config.ready && (Config.options.appearance && Config.options.appearance.background ? Config.options.appearance.background.darkmode : false)
@@ -63,7 +72,6 @@ ColumnLayout {
         ColumnLayout {
             id: colorSettingsCol
             Layout.fillWidth: true
-            Layout.topMargin: 12 * Appearance.effectiveScale
             spacing: 24 * Appearance.effectiveScale
             
             property bool showAllBasic: false
@@ -73,7 +81,7 @@ ColumnLayout {
                 id: colorSwitcherRow
                 Layout.fillWidth: true
                 Layout.preferredHeight: 52 * Appearance.effectiveScale
-                spacing: 4 * Appearance.effectiveScale
+                spacing: 2 * Appearance.effectiveScale
                 property string currentTab: "wallpaper"
 
                 Component.onCompleted: {
@@ -88,18 +96,18 @@ ColumnLayout {
                 }
                 
                 SegmentedButton {
-                    width: (parent.width - (4 * Appearance.effectiveScale)) / 2
+                    width: (parent.width - (2 * Appearance.effectiveScale)) / 2
                     height: parent.height
                     isHighlighted: parent.currentTab === "wallpaper"
-                    buttonText: "Wallpaper color"
+                    buttonText: I18nService.tr("Wallpaper color")
                     onClicked: colorSwitcherRow.currentTab = "wallpaper"
                 }
 
                 SegmentedButton {
-                    width: (parent.width - (4 * Appearance.effectiveScale)) / 2
+                    width: (parent.width - (2 * Appearance.effectiveScale)) / 2
                     height: parent.height
                     isHighlighted: parent.currentTab === "basic"
-                    buttonText: "Basic colors"
+                    buttonText: I18nService.tr("Basic colors")
                     onClicked: colorSwitcherRow.currentTab = "basic"
                 }
             }
@@ -107,28 +115,34 @@ ColumnLayout {
             // --- Wallpaper Colors Grid ---
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredHeight: visible ? -1 : 0
                 spacing: 16 * Appearance.effectiveScale
                 visible: colorSwitcherRow.currentTab === "wallpaper"
 
-                GridLayout {
-                    id: matugenColorGrid
+                Item {
                     Layout.fillWidth: true
-                    columns: 4
-                    rowSpacing: 4 * Appearance.effectiveScale
-                    columnSpacing: 4 * Appearance.effectiveScale
+                    implicitHeight: matugenColorGrid.implicitHeight
+                    Layout.preferredHeight: implicitHeight
 
-                    opacity: (previewIterateTimer.running || previewMatugen.running) ? 0.3 : 1.0
-                    Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
-                    enabled: !(previewIterateTimer.running || previewMatugen.running)
+                    GridLayout {
+                        id: matugenColorGrid
+                        anchors.fill: parent
+                        columns: 5
+                        rowSpacing: 4 * Appearance.effectiveScale
+                        columnSpacing: 4 * Appearance.effectiveScale
+
+                        opacity: MatugenPreviewService.loading ? 0.3 : 1.0
+                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
+                        enabled: !MatugenPreviewService.loading
 
                     Repeater {
-                        model: root.matugenSchemes
+                        model: MatugenPreviewService.matugenSchemes
                         delegate: ColorCard {
                             Layout.fillWidth: true
                             label: modelData.name
                             cardColors: {
                                 const key = "desktop_" + modelData.id;
-                                if (root.matugenPreviews[key]) return root.matugenPreviews[key];
+                                if (MatugenPreviewService.previews[key]) return MatugenPreviewService.previews[key];
                                 const def = Appearance.m3colors.m3surfaceContainerHigh;
                                 return [def, def, def];
                             }
@@ -141,12 +155,36 @@ ColumnLayout {
                             }
                         }
                     }
+
+                    ColorCard {
+                        Layout.fillWidth: true
+                        label: I18nService.tr("Accent Picker")
+                        iconName: "colorize"
+                        cardColors: [Appearance.m3colors.m3primary, Appearance.m3colors.m3secondary, Appearance.m3colors.m3tertiary]
+                        isSelected: Config.ready && !Config.options.appearance.background.matugen && Config.options.appearance.background.matugenCustomColor !== "" && Config.options.appearance.background.matugenThemeFile === ""
+                        onClicked: {
+                            GlobalStates.accentPickerTarget = "desktop"
+                            GlobalStates.accentPickerOpen = true
+                        }
+                    }
+                    }
+
+                    MaterialLoadingIndicator {
+                        id: syncIcon
+                        anchors.centerIn: parent
+                        visible: MatugenPreviewService.loading
+                        implicitSize: 60 * Appearance.effectiveScale
+                        loading: visible
+                    }
                 }
+
+
             }
 
             // --- Basic Colors Grid ---
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredHeight: visible ? -1 : 0
                 spacing: 16 * Appearance.effectiveScale
                 visible: colorSwitcherRow.currentTab === "basic"
                 
@@ -159,13 +197,13 @@ ColumnLayout {
                     Repeater {
                         model: {
                             if (colorSettingsCol.showAllBasic)
-                                return root.basicColors
-                            const top10 = root.basicColors.slice(0, 10)
+                                return MatugenPreviewService.basicColors
+                            const top10 = MatugenPreviewService.basicColors.slice(0, 10)
                             const selectedFile = Config.ready && Config.options.appearance && Config.options.appearance.background ? Config.options.appearance.background.matugenThemeFile : null
                             if (selectedFile) {
-                                const idx = root.basicColors.findIndex(c => c.file === selectedFile)
+                                const idx = MatugenPreviewService.basicColors.findIndex(c => c.file === selectedFile)
                                 if (idx >= 10)
-                                    return root.basicColors.slice(0, 9).concat([root.basicColors[idx]])
+                                    return MatugenPreviewService.basicColors.slice(0, 9).concat([MatugenPreviewService.basicColors[idx]])
                             }
                             return top10
                         }
@@ -188,7 +226,7 @@ ColumnLayout {
                 RippleButton {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48 * Appearance.effectiveScale
-                    buttonRadius: 16 * Appearance.effectiveScale
+                    buttonRadius: 24 * Appearance.effectiveScale
                     colBackground: Appearance.m3colors.m3surfaceContainerHigh
                     onClicked: colorSettingsCol.showAllBasic = !colorSettingsCol.showAllBasic
                     
@@ -201,7 +239,7 @@ ColumnLayout {
                             color: Appearance.colors.colPrimary
                         }
                         StyledText {
-                            text: colorSettingsCol.showAllBasic ? "Show less" : "Show more colors"
+                            text: colorSettingsCol.showAllBasic ? I18nService.tr("Show less") : I18nService.tr("Show more colors")
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnLayer1
                         }

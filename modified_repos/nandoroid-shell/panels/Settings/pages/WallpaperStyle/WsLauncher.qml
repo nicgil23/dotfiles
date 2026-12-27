@@ -19,16 +19,15 @@ ColumnLayout {
         aliases: ["App Launcher", "Search Bar", "Drawer"]
     }
 
+    SearchHandler { 
+        searchString: "Icon Shapes"
+        aliases: ["Icons", "Shapes", "App Icons"]
+    }
+
     // ── Launcher Section ──
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 12 * Appearance.effectiveScale
         spacing: 16 * Appearance.effectiveScale
-        
-        SearchHandler { 
-            searchString: "Icon Shapes"
-            aliases: ["Icons", "Shapes", "App Icons"]
-        }
 
         // Section Header
         RowLayout {
@@ -40,8 +39,9 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Launcher"
+                text: I18nService.tr("Launcher")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
                 Layout.fillWidth: true
@@ -50,21 +50,39 @@ ColumnLayout {
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4 * Appearance.effectiveScale
+            spacing: 2 * Appearance.effectiveScale
 
             // ── App Grouping Toggle ──────────────
             SegmentedWrapper {
+                id: groupingCard
                 Layout.fillWidth: true
-                implicitHeight: groupingRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, groupingRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: groupingCard.rTopLeft
+                    topRightRadius: groupingCard.rTopRight
+                    bottomLeftRadius: groupingCard.rBottomLeft
+                    bottomRightRadius: groupingCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.search)
+                        Config.options.search.enableGrouping = !Config.options.search.enableGrouping
+                }
+
                 RowLayout {
                     id: groupingRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "category"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Enable App Grouping"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Enable App Grouping"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
                         checked: Config.ready && Config.options.search ? Config.options.search.enableGrouping : false
                         onToggled: if (Config.ready && Config.options.search)
@@ -92,7 +110,7 @@ ColumnLayout {
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
-                        text: "Icon Shapes"
+                        text: I18nService.tr("Icon Shapes")
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
                     }
@@ -130,29 +148,25 @@ ColumnLayout {
                             ColumnLayout {
                                 anchors.centerIn: parent
                                 spacing: 8 * Appearance.effectiveScale
-                                Item {
+                                MaterialShape {
                                     Layout.alignment: Qt.AlignHCenter
                                     Layout.preferredWidth: 32 * Appearance.effectiveScale
                                     Layout.preferredHeight: 32 * Appearance.effectiveScale
-                                    
-                                    MaterialShape {
-                                        anchors.fill: parent
-                                        visible: modelData !== "None"
-                                        shapeString: modelData === "None" ? "Square" : modelData
-                                        color: shapeBtn.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                                    }
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        visible: modelData === "None"
-                                        text: "crop_free"
-                                        iconSize: 28 * Appearance.effectiveScale
-                                        color: shapeBtn.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
-                                    }
+                                    visible: modelData !== "None"
+                                    shapeString: modelData
+                                    color: shapeBtn.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
+                                }
+                                MaterialSymbol {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    visible: modelData === "None"
+                                    text: "block"
+                                    iconSize: 32 * Appearance.effectiveScale
+                                    color: shapeBtn.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
                                 }
                                 StyledText {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: modelData
-                                    font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
                                     font.weight: shapeBtn.isSelected ? Font.DemiBold : Font.Normal
                                     color: shapeBtn.isSelected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
                                 }
@@ -164,7 +178,7 @@ ColumnLayout {
                 RippleButton {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48 * Appearance.effectiveScale
-                    buttonRadius: 16 * Appearance.effectiveScale
+                    buttonRadius: 24 * Appearance.effectiveScale
                     colBackground: Appearance.m3colors.m3surfaceContainerHigh
                     onClicked: launcherIconsSection.showAllShapes = !launcherIconsSection.showAllShapes
                     
@@ -177,7 +191,7 @@ ColumnLayout {
                             color: Appearance.colors.colPrimary
                         }
                         StyledText {
-                            text: launcherIconsSection.showAllShapes ? "Show less" : "Show more shapes"
+                            text: launcherIconsSection.showAllShapes ? I18nService.tr("Show less") : I18nService.tr("Show more shapes")
                             font.weight: Font.Medium
                             color: Appearance.colors.colOnLayer1
                         }

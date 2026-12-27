@@ -1,184 +1,187 @@
 import "../../../../core"
 import "../../../../services"
 import "../../../../widgets"
-import "."
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import Quickshell
+import Quickshell.Io
 
 ColumnLayout {
+    id: root
     Layout.fillWidth: true
-    spacing: 4 * Appearance.effectiveScale
+    spacing: 2 * Appearance.effectiveScale
 
-    SearchHandler { 
+    SearchHandler {
         searchString: "Wallpaper Transition"
-        aliases: ["Transition", "Animation", "Zaphkiel"]
+        aliases: ["Transition", "Wallpaper Animation", "Animation", "Shader"]
+    }
+
+    property var transitionOptions: [
+        { name: "Random", value: "random", icon: "shuffle" },
+        { name: "Material Shape", value: "materialshape", icon: "category" },
+        { name: "Circle", value: "circle", icon: "circle" },
+        { name: "Circle Select", value: "circleSelect", icon: "adjust" },
+        { name: "Circle Pit", value: "circlePit", icon: "blur_circular" },
+        { name: "Sweep", value: "sweep", icon: "swipe_right" },
+        { name: "Expand", value: "expand", icon: "open_in_full" },
+        { name: "Magic", value: "magic", icon: "auto_awesome" },
+        { name: "Doom", value: "Doom", icon: "whatshot" },
+        { name: "Peel", value: "Peel", icon: "layers" },
+        { name: "Fade", value: "transition", icon: "gradient" },
+        { name: "Pixelate", value: "pixelate", icon: "grain" },
+        { name: "Stripes", value: "stripes", icon: "texture_minus" },
+        { name: "CRT", value: "crt", icon: "tv" },
+        { name: "Dissolve", value: "dissolve", icon: "blur_on" },
+        { name: "Glitch", value: "glitch", icon: "bug_report" },
+        { name: "Ripple", value: "ripple", icon: "water" },
+        { name: "Shatter", value: "shatter", icon: "broken_image" }
+    ]
+
+    readonly property var poolCandidates: transitionOptions.filter(o => o.value !== "random")
+
+    function isInPool(val) {
+        if (!Config.ready || !Config.options.appearance.background) return true;
+        const pool = Config.options.appearance.background.randomTransitionPool || [];
+        return pool.includes(val);
+    }
+
+    function togglePoolItem(val) {
+        if (!Config.ready || !Config.options.appearance.background) return;
+        let pool = Array.from(Config.options.appearance.background.randomTransitionPool || []);
+        const idx = pool.indexOf(val);
+        if (idx >= 0) {
+            if (pool.length > 1) pool.splice(idx, 1);
+        } else {
+            pool.push(val);
+        }
+        Config.options.appearance.background.randomTransitionPool = pool;
+    }
+
+    function displayForValue(v) {
+        if (v === undefined) v = "random";
+        for (let i = 0; i < root.transitionOptions.length; i++) {
+            if (root.transitionOptions[i].value === v) return root.transitionOptions[i].name;
+        }
+        return "Random";
     }
 
     SegmentedWrapper {
+        id: transitionCard
         Layout.fillWidth: true
-        implicitHeight: transitionRow.implicitHeight + (36 * Appearance.effectiveScale)
+        implicitHeight: Math.max(64 * Appearance.effectiveScale, transitionRow.implicitHeight)
         orientation: Qt.Vertical
-        maxRadius: 20 * Appearance.effectiveScale
         color: Appearance.m3colors.m3surfaceContainerHigh
-        
+
+        RippleButton {
+            id: transitionClickArea
+            anchors.fill: parent
+            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+            buttonRadius: 0
+            topLeftRadius: transitionCard.rTopLeft
+            topRightRadius: transitionCard.rTopRight
+            bottomLeftRadius: transitionCard.rBottomLeft
+            bottomRightRadius: transitionCard.rBottomRight
+
+            property real comboClosedAt: 0
+
+            onClicked: {
+                if (Date.now() - comboClosedAt < 250) return;
+                transitionCombo.isOpened = !transitionCombo.isOpened;
+            }
+
+            Connections {
+                target: transitionCombo
+                function onIsOpenedChanged() {
+                    if (!transitionCombo.isOpened) transitionClickArea.comboClosedAt = Date.now();
+                }
+            }
+        }
+
         RowLayout {
             id: transitionRow
             anchors.fill: parent
-            anchors.margins: 16 * Appearance.effectiveScale
-            spacing: 20 * Appearance.effectiveScale
-            
-            MaterialSymbol { text: "animation"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-            
-            StyledText { text: "Wallpaper Transition"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-            
+            anchors {
+                leftMargin: 16 * Appearance.effectiveScale
+                rightMargin: 16 * Appearance.effectiveScale
+            }
+            spacing: 16 * Appearance.effectiveScale
+
+            MaterialSymbol {
+                text: "animation"
+                iconSize: 24 * Appearance.effectiveScale
+                color: Appearance.colors.colPrimary
+            }
+            StyledText {
+                text: I18nService.tr("Wallpaper transition")
+                color: Appearance.colors.colOnLayer1
+                Layout.fillWidth: true
+            }
+
             StyledComboBox {
-                Layout.preferredWidth: 240 * Appearance.effectiveScale
-                searchable: false
-                model: [
-                    "Random",
-                    "Doom Melt",
-                    "Page Peel",
-                    "Circle Expansion",
-                    "Circle Pit",
-                    "Circle Spin",
-                    "Magic Blend",
-                    "Pixelate",
-                    "Stripes",
-                    "Smooth Dissolve",
-                    "Horizontal Sweep",
-                    "Zoom Expand"
-                ]
-                text: {
-                    if (!Config.ready) return "Random";
-                    const t = Config.options.appearance.background.transition;
-                    if (t === "Doom") return "Doom Melt";
-                    if (t === "Peel") return "Page Peel";
-                    if (t === "circle") return "Circle Expansion";
-                    if (t === "circlePit") return "Circle Pit";
-                    if (t === "circleSelect") return "Circle Spin";
-                    if (t === "magic") return "Magic Blend";
-                    if (t === "pixelate") return "Pixelate";
-                    if (t === "stripes") return "Stripes";
-                    if (t === "transition") return "Smooth Dissolve";
-                    if (t === "sweep") return "Horizontal Sweep";
-                    if (t === "expand") return "Zoom Expand";
-                    return "Random";
-                }
-                onAccepted: function(value) {
+                id: transitionCombo
+                Layout.preferredWidth: 220 * Appearance.effectiveScale
+                bgRadius: height / 2
+                model: root.transitionOptions.map(o => o.name)
+                text: Config.ready ? root.displayForValue(Config.options.appearance.background.transition || Config.options.appearance.background.wallpaperTransition) : "Random"
+                onAccepted: (val) => {
                     if (!Config.ready) return;
-                    text = value; // Update the UI immediately
-                    
-                    if (value === "Doom Melt") {
-                        Config.options.appearance.background.transition = "Doom";
-                    } else if (value === "Page Peel") {
-                        Config.options.appearance.background.transition = "Peel";
-                    } else if (value === "Circle Expansion") {
-                        Config.options.appearance.background.transition = "circle";
-                    } else if (value === "Circle Pit") {
-                        Config.options.appearance.background.transition = "circlePit";
-                    } else if (value === "Circle Spin") {
-                        Config.options.appearance.background.transition = "circleSelect";
-                    } else if (value === "Magic Blend") {
-                        Config.options.appearance.background.transition = "magic";
-                    } else if (value === "Pixelate") {
-                        Config.options.appearance.background.transition = "pixelate";
-                    } else if (value === "Stripes") {
-                        Config.options.appearance.background.transition = "stripes";
-                    } else if (value === "Smooth Dissolve") {
-                        Config.options.appearance.background.transition = "transition";
-                    } else if (value === "Horizontal Sweep") {
-                        Config.options.appearance.background.transition = "sweep";
-                    } else if (value === "Zoom Expand") {
-                        Config.options.appearance.background.transition = "expand";
-                    } else {
-                        Config.options.appearance.background.transition = "random";
+                    for (let i = 0; i < root.transitionOptions.length; i++) {
+                        if (root.transitionOptions[i].name === val) {
+                            Config.options.appearance.background.transition = root.transitionOptions[i].value;
+                            Config.options.appearance.background.wallpaperTransition = root.transitionOptions[i].value;
+                            break;
+                        }
                     }
                 }
             }
         }
     }
 
-    // --- Selectable Random Transition Pool Panel ---
+    // ── Random Mode Pool Checklist ──
     SegmentedWrapper {
-        visible: Config.ready && Config.options.appearance.background.transition === "random"
         Layout.fillWidth: true
-        implicitHeight: randomPoolCol.implicitHeight + (32 * Appearance.effectiveScale)
         orientation: Qt.Vertical
-        maxRadius: 20 * Appearance.effectiveScale
         color: Appearance.m3colors.m3surfaceContainerHigh
+        visible: Config.ready && ((Config.options.appearance.background.transition || Config.options.appearance.background.wallpaperTransition || "random") === "random")
+        implicitHeight: poolCol.implicitHeight + 24 * Appearance.effectiveScale
 
         ColumnLayout {
-            id: randomPoolCol
+            id: poolCol
             anchors.fill: parent
             anchors.margins: 16 * Appearance.effectiveScale
-            spacing: 14 * Appearance.effectiveScale
+            spacing: 10 * Appearance.effectiveScale
 
-            RowLayout {
-                Layout.fillWidth: true
-                MaterialSymbol { text: "checklist"; iconSize: 20 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                StyledText {
-                    text: "Random Mode Pool"
-                    font.weight: Font.Medium
-                    color: Appearance.colors.colOnLayer1
-                    Layout.fillWidth: true
-                }
-                StyledText {
-                    text: "Select active transitions for random mode"
-                    font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnLayer2
-                }
+            StyledText {
+                text: I18nService.tr("Random Mode Pool")
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.weight: Font.Medium
+                color: Appearance.colors.colSubtext
             }
 
             GridLayout {
-                columns: 2
-                columnSpacing: 20 * Appearance.effectiveScale
-                rowSpacing: 10 * Appearance.effectiveScale
                 Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 12 * Appearance.effectiveScale
+                rowSpacing: 4 * Appearance.effectiveScale
 
                 Repeater {
-                    model: [
-                        { id: "Doom",           name: "Doom Melt" },
-                        { id: "Peel",           name: "Page Peel" },
-                        { id: "circle",         name: "Circle Expansion" },
-                        { id: "circlePit",      name: "Circle Pit" },
-                        { id: "circleSelect",   name: "Circle Spin" },
-                        { id: "magic",          name: "Magic Blend" },
-                        { id: "pixelate",       name: "Pixelate" },
-                        { id: "stripes",        name: "Stripes" },
-                        { id: "transition",     name: "Smooth Dissolve" },
-                        { id: "sweep",          name: "Horizontal Sweep" },
-                        { id: "expand",         name: "Zoom Expand" }
-                    ]
-
+                    model: root.poolCandidates
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: 8 * Appearance.effectiveScale
 
-                        StyledText {
-                            text: parent.modelData.name
-                            Layout.fillWidth: true
-                            color: Appearance.colors.colOnLayer2
-                            font.pixelSize: Appearance.font.pixelSize.small
+                        StyledCheckbox {
+                            checked: root.isInPool(modelData.value)
+                            onClicked: root.togglePoolItem(modelData.value)
                         }
-
-                        AndroidToggle {
-                            readonly property string itemKey: parent.modelData.id
-                            checked: {
-                                if (!Config.ready || !Config.options.appearance.background.randomTransitionPool) return true;
-                                return Config.options.appearance.background.randomTransitionPool.includes(itemKey);
-                            }
-                            onToggled: {
-                                if (!Config.ready) return;
-                                let currentPool = Array.from(Config.options.appearance.background.randomTransitionPool || []);
-                                if (checked) {
-                                    currentPool = currentPool.filter(k => k !== itemKey);
-                                } else {
-                                    if (!currentPool.includes(itemKey)) currentPool.push(itemKey);
-                                }
-                                Config.options.appearance.background.randomTransitionPool = currentPool;
-                            }
+                        StyledText {
+                            text: modelData.name
+                            color: Appearance.colors.colOnLayer1
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            Layout.fillWidth: true
                         }
                     }
                 }

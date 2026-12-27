@@ -32,19 +32,20 @@ Flickable {
     ColumnLayout {
         id: mainCol
         width: parent.width - (24 * Appearance.effectiveScale)
-        spacing: 32 * Appearance.effectiveScale
+        spacing: 24 * Appearance.effectiveScale
 
         // ── Header ──
         ColumnLayout {
             spacing: 4 * Appearance.effectiveScale
             StyledText {
-                text: "Services"
-                font.pixelSize: Math.round(24 * Appearance.effectiveScale)
+                text: I18nService.tr("Services")
+                font.pixelSize: Appearance.font.pixelSize.huge
+                font.family: Appearance.font.family.title
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer1
             }
             StyledText {
-                text: "Configure global system services and data providers."
+                text: I18nService.tr("Configure global system services and data providers.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colSubtext
             }

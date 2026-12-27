@@ -27,14 +27,11 @@ ColumnLayout {
         }
     }
 
-    SearchHandler {
-        searchString: "Avatar"
-        aliases: ["Profile Picture", "User Image", "Avatar Path", "Profile Photo", "Banner Image", "Quick Settings Banner"]
-    }
+
 
     Process {
         id: avatarPickerProc
-        command: ["bash", "-c", "quickshell -c nandoroid ipc call spotlight browse_avatar"]
+        command: ["bash", "-c", `${Directories.ipcCommandPrefixString} ipc call spotlight browse_avatar`]
     }
 
     Process {
@@ -71,27 +68,34 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
+
+        SearchHandler {
+            searchString: "Avatar"
+            aliases: ["Profile Picture", "User Image", "Avatar Path", "Profile Photo"]
+        }
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
-            Layout.bottomMargin: 4 * Appearance.effectiveScale
+            Layout.bottomMargin: 8 * Appearance.effectiveScale
             MaterialSymbol {
                 text: "person"
                 iconSize: 24 * Appearance.effectiveScale
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Avatar"
+                text: I18nService.tr("Avatar")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
         SegmentedWrapper {
+            id: avatarCard
             Layout.fillWidth: true
-            implicitHeight: avatarRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: avatarRow.implicitHeight + (24 * Appearance.effectiveScale)
             orientation: Qt.Vertical
             maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
@@ -99,8 +103,13 @@ ColumnLayout {
             RowLayout {
                 id: avatarRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                    topMargin: 12 * Appearance.effectiveScale
+                    bottomMargin: 12 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
 
                 Item {
                     Layout.preferredWidth: 64 * Appearance.effectiveScale
@@ -151,16 +160,14 @@ ColumnLayout {
                     spacing: 2 * Appearance.effectiveScale
 
                     StyledText {
-                        text: "Avatar Picture"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
+                        text: I18nService.tr("Avatar Picture")
                         color: Appearance.colors.colOnLayer1
                     }
 
                     StyledText {
                         text: Config.options.profile.avatarPicture !== ""
                             ? Functions.FileUtils.shortenHomePath(Config.options.profile.avatarPicture)
-                            : "No custom avatar set"
+                            : I18nService.tr("No custom avatar set")
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight
@@ -168,75 +175,45 @@ ColumnLayout {
                     }
                 }
 
-                ColumnLayout {
-                    spacing: 8 * Appearance.effectiveScale
+                RowLayout {
+                    spacing: 2 * Appearance.effectiveScale
                     Layout.alignment: Qt.AlignVCenter
 
-                    RippleButton {
+                    SegmentedButton {
+                        orientation: Qt.Horizontal
+                        forceFirst: true
+                        forceLast: Config.options.profile.avatarPicture === ""
+                        pillOnActive: false
                         implicitWidth: 120 * Appearance.effectiveScale
-                        implicitHeight: 36 * Appearance.effectiveScale
-                        buttonRadius: 18 * Appearance.effectiveScale
-                        colBackground: Appearance.m3colors.m3primaryContainer
-
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                text: "folder_open"
-                                iconSize: 16 * Appearance.effectiveScale
-                                color: Appearance.m3colors.m3onPrimaryContainer
-                            }
-                            StyledText {
-                                text: "Browse"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.m3colors.m3onPrimaryContainer
-                            }
-                        }
-
-                        onClicked: {
-                            avatarPickerProc.running = true
-                        }
+                        iconName: "folder_open"
+                        iconSize: 18 * Appearance.effectiveScale
+                        buttonText: I18nService.tr("Browse")
+                        colInactive: Appearance.m3colors.m3secondaryContainer
+                        colBackgroundHover: Appearance.m3colors.m3secondaryContainer
+                        colInactiveText: Appearance.m3colors.m3onSecondaryContainer
+                        onClicked: avatarPickerProc.running = true
                     }
 
-                    Item {
-                        implicitWidth: 120 * Appearance.effectiveScale
-                        implicitHeight: 36 * Appearance.effectiveScale
+                    SegmentedButton {
+                        id: avatarClearBtn
+                        orientation: Qt.Horizontal
+                        forceFirst: false
+                        forceLast: true
+                        pillOnActive: false
                         visible: Config.options.profile.avatarPicture !== ""
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 18 * Appearance.effectiveScale
-                            color: "transparent"
-                            border.width: 1 * Appearance.effectiveScale
-                            border.color: Appearance.colors.colError
-                            opacity: mouseArea.containsMouse ? 0.8 : 1
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                        iconName: "close"
+                        iconSize: 18 * Appearance.effectiveScale
+                        colInactive: Appearance.m3colors.m3secondaryContainer
+                        colBackgroundHover: Appearance.m3colors.m3secondaryContainer
+                        colInactiveText: Appearance.m3colors.m3onSecondaryContainer
+                        onClicked: {
+                            Config.options.profile.avatarPicture = ""
+                            Config.options.bar.avatar_path = ""
                         }
 
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                text: "close"
-                                iconSize: 16 * Appearance.effectiveScale
-                                color: Appearance.colors.colError
-                            }
-                            StyledText {
-                                text: "Clear"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colError
-                            }
-                        }
-
-                        MouseArea {
-                            id: mouseArea
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            hoverEnabled: true
-                            onClicked: {
-                                Config.options.profile.avatarPicture = ""
-                                Config.options.bar.avatar_path = ""
-                            }
+                        StyledToolTip {
+                            text: I18nService.tr("Clear")
+                            extraVisibleCondition: avatarClearBtn.hovered
                         }
                     }
                 }
@@ -247,28 +224,35 @@ ColumnLayout {
     // ── Banner Image ──
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 16 * Appearance.effectiveScale
-        spacing: 4 * Appearance.effectiveScale
+        Layout.topMargin: 24 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
+
+        SearchHandler {
+            searchString: "Banner"
+            aliases: ["Banner Image", "Quick Settings Banner", "Cover"]
+        }
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
-            Layout.bottomMargin: 4 * Appearance.effectiveScale
+            Layout.bottomMargin: 8 * Appearance.effectiveScale
             MaterialSymbol {
                 text: "panorama"
                 iconSize: 24 * Appearance.effectiveScale
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Banner Image"
+                text: I18nService.tr("Banner Image")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
         SegmentedWrapper {
+            id: bannerCard
             Layout.fillWidth: true
-            implicitHeight: bannerRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: bannerRow.implicitHeight + (24 * Appearance.effectiveScale)
             orientation: Qt.Vertical
             maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
@@ -276,8 +260,13 @@ ColumnLayout {
             RowLayout {
                 id: bannerRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                    topMargin: 12 * Appearance.effectiveScale
+                    bottomMargin: 12 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
 
                 Item {
                     Layout.preferredWidth: 80 * Appearance.effectiveScale
@@ -327,16 +316,14 @@ ColumnLayout {
                     spacing: 2 * Appearance.effectiveScale
 
                     StyledText {
-                        text: "Quick Settings Banner"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
+                        text: I18nService.tr("Quick Settings Banner")
                         color: Appearance.colors.colOnLayer1
                     }
 
                     StyledText {
                         text: Config.options.profile.bannerImage !== ""
                             ? Functions.FileUtils.shortenHomePath(Config.options.profile.bannerImage)
-                            : "Uses current wallpaper"
+                            : I18nService.tr("Uses current wallpaper")
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight
@@ -344,74 +331,42 @@ ColumnLayout {
                     }
                 }
 
-                ColumnLayout {
-                    spacing: 8 * Appearance.effectiveScale
+                RowLayout {
+                    spacing: 2 * Appearance.effectiveScale
                     Layout.alignment: Qt.AlignVCenter
 
-                    RippleButton {
+                    SegmentedButton {
+                        orientation: Qt.Horizontal
+                        forceFirst: true
+                        forceLast: Config.options.profile.bannerImage === ""
+                        pillOnActive: false
                         implicitWidth: 120 * Appearance.effectiveScale
-                        implicitHeight: 36 * Appearance.effectiveScale
-                        buttonRadius: 18 * Appearance.effectiveScale
-                        colBackground: Appearance.m3colors.m3primaryContainer
-
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                text: "folder_open"
-                                iconSize: 16 * Appearance.effectiveScale
-                                color: Appearance.m3colors.m3onPrimaryContainer
-                            }
-                            StyledText {
-                                text: "Browse"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.m3colors.m3onPrimaryContainer
-                            }
-                        }
-
-                        onClicked: {
-                            bannerPickerProc.running = true
-                        }
+                        iconName: "folder_open"
+                        iconSize: 18 * Appearance.effectiveScale
+                        buttonText: I18nService.tr("Browse")
+                        colInactive: Appearance.m3colors.m3secondaryContainer
+                        colBackgroundHover: Appearance.m3colors.m3secondaryContainer
+                        colInactiveText: Appearance.m3colors.m3onSecondaryContainer
+                        onClicked: bannerPickerProc.running = true
                     }
 
-                    Item {
-                        implicitWidth: 120 * Appearance.effectiveScale
-                        implicitHeight: 36 * Appearance.effectiveScale
+                    SegmentedButton {
+                        id: bannerClearBtn
+                        orientation: Qt.Horizontal
+                        forceFirst: false
+                        forceLast: true
+                        pillOnActive: false
                         visible: Config.options.profile.bannerImage !== ""
+                        iconName: "close"
+                        iconSize: 18 * Appearance.effectiveScale
+                        colInactive: Appearance.m3colors.m3secondaryContainer
+                        colBackgroundHover: Appearance.m3colors.m3secondaryContainer
+                        colInactiveText: Appearance.m3colors.m3onSecondaryContainer
+                        onClicked: Config.options.profile.bannerImage = ""
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 18 * Appearance.effectiveScale
-                            color: "transparent"
-                            border.width: 1 * Appearance.effectiveScale
-                            border.color: Appearance.colors.colError
-                            opacity: bannerClearMouse.containsMouse ? 0.8 : 1
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
-                        }
-
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                text: "close"
-                                iconSize: 16 * Appearance.effectiveScale
-                                color: Appearance.colors.colError
-                            }
-                            StyledText {
-                                text: "Clear"
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: Appearance.colors.colError
-                            }
-                        }
-
-                        MouseArea {
-                            id: bannerClearMouse
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            hoverEnabled: true
-                            onClicked: {
-                                Config.options.profile.bannerImage = ""
-                            }
+                        StyledToolTip {
+                            text: I18nService.tr("Clear")
+                            extraVisibleCondition: bannerClearBtn.hovered
                         }
                     }
                 }
@@ -428,7 +383,7 @@ ColumnLayout {
         if (count === 0) return;
 
         const list = [
-            { label: "Auto", iconName: "auto_awesome", iconSource: "", value: "" }
+            { label: I18nService.tr("Auto"), iconName: "auto_awesome", iconSource: "", value: "" }
         ];
 
         for (let i = 0; i < count; i++) {
@@ -448,7 +403,7 @@ ColumnLayout {
             });
         }
 
-        list.push({ label: "Custom Icon", iconName: "folder_open", iconSource: "", value: "custom" });
+        list.push({ label: I18nService.tr("Custom Icon"), iconName: "folder_open", iconSource: "", value: "custom" });
         root.cachedDistroIcons = list;
         root.distroIconsReady = true;
     }
@@ -480,28 +435,35 @@ ColumnLayout {
     // ── Custom Distro Icon ──
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 16 * Appearance.effectiveScale
-        spacing: 4 * Appearance.effectiveScale
+        Layout.topMargin: 24 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
+
+        SearchHandler {
+            searchString: "Distro Icon"
+            aliases: ["Icon", "Linux", "OS Icon", "Logo"]
+        }
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
-            Layout.bottomMargin: 4 * Appearance.effectiveScale
+            Layout.bottomMargin: 8 * Appearance.effectiveScale
             MaterialSymbol {
                 text: "computer"
                 iconSize: 24 * Appearance.effectiveScale
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Distro Icon"
+                text: I18nService.tr("Distro Icon")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
         SegmentedWrapper {
+            id: distroCard
             Layout.fillWidth: true
-            implicitHeight: distroMainCol.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: distroMainCol.implicitHeight + (24 * Appearance.effectiveScale)
             Behavior on implicitHeight {
                 NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
             }
@@ -512,12 +474,17 @@ ColumnLayout {
             ColumnLayout {
                 id: distroMainCol
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                    topMargin: 12 * Appearance.effectiveScale
+                    bottomMargin: 12 * Appearance.effectiveScale
+                }
                 spacing: 16 * Appearance.effectiveScale
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 20 * Appearance.effectiveScale
+                    spacing: 16 * Appearance.effectiveScale
 
                     Item {
                         Layout.preferredWidth: 48 * Appearance.effectiveScale
@@ -549,17 +516,15 @@ ColumnLayout {
                         spacing: 2 * Appearance.effectiveScale
 
                         StyledText {
-                            text: "Status Bar Distro Icon"
-                            font.pixelSize: Appearance.font.pixelSize.normal
-                            font.weight: Font.Medium
+                            text: I18nService.tr("Status Bar Distro Icon")
                             color: Appearance.colors.colOnLayer1
                         }
 
                         StyledText {
                             text: {
-                                if (!Config.ready || !Config.options.bar) return "Auto-detect"
+                                if (!Config.ready || !Config.options.bar) return I18nService.tr("Auto-detect")
                                 const current = Config.options.bar.distroIcon || ""
-                                if (current === "") return "Auto-detect (" + (SystemInfo.distroIcon || "linux-symbolic") + ")"
+                                if (current === "") return I18nService.tr("Auto-detect (") + (SystemInfo.distroIcon || "linux-symbolic") + ")"
                                 return Functions.FileUtils.shortenHomePath(current)
                             }
                             font.pixelSize: Appearance.font.pixelSize.small
@@ -582,37 +547,23 @@ ColumnLayout {
                             return true
                         }
 
-                        RippleButton {
-                            implicitWidth: 110 * Appearance.effectiveScale
-                            implicitHeight: 36 * Appearance.effectiveScale
-                            buttonRadius: 18 * Appearance.effectiveScale
-                            colBackground: Appearance.m3colors.m3primaryContainer
-
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 6 * Appearance.effectiveScale
-                                MaterialSymbol {
-                                    text: "folder_open"
-                                    iconSize: 16 * Appearance.effectiveScale
-                                    color: Appearance.m3colors.m3onPrimaryContainer
-                                }
-                                StyledText {
-                                    text: "Browse"
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.m3colors.m3onPrimaryContainer
-                                }
-                            }
-
-                            onClicked: {
-                                iconPickerProc.running = true
-                            }
+                        SegmentedButton {
+                            pillOnActive: false
+                            implicitWidth: 120 * Appearance.effectiveScale
+                            iconName: "folder_open"
+                            iconSize: 18 * Appearance.effectiveScale
+                            buttonText: I18nService.tr("Browse")
+                            colInactive: Appearance.m3colors.m3secondaryContainer
+                            colBackgroundHover: Appearance.m3colors.m3secondaryContainer
+                            colInactiveText: Appearance.m3colors.m3onSecondaryContainer
+                            onClicked: iconPickerProc.running = true
                         }
                     }
                 }
 
                 Flow {
                     Layout.fillWidth: true
-                    spacing: 4 * Appearance.effectiveScale
+                    spacing: 2 * Appearance.effectiveScale
                     opacity: root.distroIconsReady ? 1 : 0
                     Behavior on opacity {
                         NumberAnimation { duration: 250; easing.type: Easing.OutCubic }

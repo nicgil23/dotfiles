@@ -11,15 +11,15 @@ import Quickshell
 ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
-    
-    SearchHandler { 
+
+    SearchHandler {
         searchString: "Lyrics"
         aliases: ["Text", "Karaoke", "Song"]
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
@@ -30,39 +30,71 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Lyrics Configuration"
+                text: I18nService.tr("Lyrics Configuration")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
-        // 1. Font Family
+        // Font Family (whole card opens the combo)
         SegmentedWrapper {
+            id: fontFamilyCard
             Layout.fillWidth: true
-            implicitHeight: 64 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, fontFamilyRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
-            
-            RowLayout {
+
+            RippleButton {
+                id: fontFamilyClickArea
                 anchors.fill: parent
-                anchors.leftMargin: 16 * Appearance.effectiveScale
-                anchors.rightMargin: 16 * Appearance.effectiveScale
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: fontFamilyCard.rTopLeft
+                topRightRadius: fontFamilyCard.rTopRight
+                bottomLeftRadius: fontFamilyCard.rBottomLeft
+                bottomRightRadius: fontFamilyCard.rBottomRight
+
+                property real comboClosedAt: 0
+
+                onClicked: {
+                    if (Date.now() - comboClosedAt < 250) return;
+                    lyricsFontCombo.isOpened = !lyricsFontCombo.isOpened;
+                }
+
+                Connections {
+                    target: lyricsFontCombo
+                    function onIsOpenedChanged() {
+                        if (!lyricsFontCombo.isOpened) fontFamilyClickArea.comboClosedAt = Date.now();
+                    }
+                }
+            }
+
+            RowLayout {
+                id: fontFamilyRow
+                anchors.fill: parent
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
                 spacing: 16 * Appearance.effectiveScale
-                
+
                 MaterialSymbol { text: "text_fields"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                StyledText { 
-                    text: "Lyrics Font Family"
-                    Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 
+                StyledText {
+                    text: I18nService.tr("Lyrics Font Family")
+                    Layout.fillWidth: true; color: Appearance.colors.colOnLayer1
                 }
                 StyledComboBox {
+                    id: lyricsFontCombo
                     Layout.preferredWidth: 300 * Appearance.effectiveScale
+                    bgRadius: height / 2
                     model: SystemFonts.all
                     text: {
-                        if (!Config.ready) return "Default";
+                        if (!Config.ready) return I18nService.tr("Default");
                         const val = Config.options.appearance.lyrics.fontFamily;
-                        return (val === "" || val === undefined) ? "Default" : val;
+                        return (val === "" || val === undefined) ? I18nService.tr("Default") : val;
                     }
                     onAccepted: (val) => {
                         if (!Config.ready) return;
@@ -72,82 +104,67 @@ ColumnLayout {
             }
         }
 
-        // 2. Font Size
+        // Base Font Size
         SegmentedWrapper {
             Layout.fillWidth: true
-            implicitHeight: fontSizeRow.implicitHeight + (36 * Appearance.effectiveScale)
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, fontSizeRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
-            
+
             RowLayout {
                 id: fontSizeRow
                 anchors.fill: parent
-                anchors.margins: 16 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
 
-                RowLayout {
-                    spacing: 16 * Appearance.effectiveScale
-                    Layout.preferredWidth: 70 * Appearance.effectiveScale
-                    MaterialSymbol { text: "format_size"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { 
-                        text: "Base Font Size"
-                        color: Appearance.colors.colOnLayer1
-                        Layout.fillWidth: true
-                    }
+                MaterialSymbol { text: "format_size"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                StyledText {
+                    text: I18nService.tr("Base Font Size")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
                 }
 
-                StyledSlider {
-                    Layout.fillWidth: true
+                StyledStepper {
                     value: (Config.ready && Config.options.appearance.lyrics) ? Config.options.appearance.lyrics.fontSize : 36
                     from: 16; to: 84; stepSize: 1
-                    onMoved: if (Config.ready && Config.options.appearance.lyrics) Config.options.appearance.lyrics.fontSize = Math.round(value)
-                }
-                StyledText { 
-                    text: Math.round(Config.ready && Config.options.appearance.lyrics ? Config.options.appearance.lyrics.fontSize : 36).toString() + "px"
-                    color: Appearance.colors.colOnLayer1 
-                    Layout.preferredWidth: 40 * Appearance.effectiveScale
-                    horizontalAlignment: Text.AlignRight
+                    decimals: 0
+                    suffix: "px"
+                    onValueChanged: if (Config.ready && Config.options.appearance.lyrics) Config.options.appearance.lyrics.fontSize = Math.round(value)
                 }
             }
         }
 
-        // 3. Context Lines
+        // Context Lines
         SegmentedWrapper {
             Layout.fillWidth: true
-            implicitHeight: contextLinesRow.implicitHeight + (36 * Appearance.effectiveScale)
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, contextLinesRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
-            
+
             RowLayout {
                 id: contextLinesRow
                 anchors.fill: parent
-                anchors.margins: 16 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
 
-                RowLayout {
-                    spacing: 16 * Appearance.effectiveScale
-                    Layout.preferredWidth: 70 * Appearance.effectiveScale
-                    MaterialSymbol { text: "subject"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { 
-                        text: "Context Lines"
-                        color: Appearance.colors.colOnLayer1
-                        Layout.fillWidth: true
-                    }
+                MaterialSymbol { text: "subject"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                StyledText {
+                    text: I18nService.tr("Context Lines")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
                 }
 
-                StyledSlider {
-                    Layout.fillWidth: true
+                StyledStepper {
                     value: (Config.ready && Config.options.appearance.lyrics) ? Config.options.appearance.lyrics.contextLines : 3
                     from: 1; to: 7; stepSize: 1
-                    onMoved: if (Config.ready && Config.options.appearance.lyrics) Config.options.appearance.lyrics.contextLines = Math.round(value)
-                }
-                StyledText { 
-                    text: Math.round(Config.ready && Config.options.appearance.lyrics ? Config.options.appearance.lyrics.contextLines : 3).toString()
-                    color: Appearance.colors.colOnLayer1 
-                    Layout.preferredWidth: 40 * Appearance.effectiveScale
-                    horizontalAlignment: Text.AlignRight
+                    decimals: 0
+                    onValueChanged: if (Config.ready && Config.options.appearance.lyrics) Config.options.appearance.lyrics.contextLines = Math.round(value)
                 }
             }
         }

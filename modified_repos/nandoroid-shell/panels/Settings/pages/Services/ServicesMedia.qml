@@ -11,12 +11,15 @@ import Quickshell
 ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
-    
-    SearchHandler { searchString: "Media Controls" }
+
+    SearchHandler {
+        searchString: "Media Controls"
+        aliases: ["Duplicates", "Plasma Integration", "Browser Players", "Priority", "Hover"]
+    }
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
@@ -27,139 +30,236 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Media Management"
+                text: I18nService.tr("Media Management")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
+        // Media Player Priority (whole card focuses the input)
         SegmentedWrapper {
+            id: priorityCard
             Layout.fillWidth: true
-            implicitHeight: mediaRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, mediaRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: priorityCard.rTopLeft
+                topRightRadius: priorityCard.rTopRight
+                bottomLeftRadius: priorityCard.rBottomLeft
+                bottomRightRadius: priorityCard.rBottomRight
+                onClicked: priorityInput.forceActiveFocus()
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Prioritize specific players. Put highest priority first (e.g. 'spotify, firefox'). Case-insensitive.")
+                }
+            }
 
             RowLayout {
                 id: mediaRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    Layout.maximumWidth: 400 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Media Player Priority"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Prioritize specific players. Put highest priority first (e.g. 'spotify, firefox'). Case-insensitive."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                        wrapMode: Text.Wrap
-                        Layout.fillWidth: true
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                Item { Layout.fillWidth: true }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "sort"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Media Player Priority")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 StyledTextInput {
                     id: priorityInput
                     Layout.preferredWidth: 200 * Appearance.effectiveScale
-                    Layout.preferredHeight: 48 * Appearance.effectiveScale
+                    inputRadius: 24
                     text: (Config.ready && Config.options.media) ? Config.options.media.priority : ""
                     onEditingFinished: { if (Config.ready && Config.options.media) Config.options.media.priority = text; }
                 }
             }
         }
 
-        // --- Dynamic Island Hover Toggle ---
+        // Filter Duplicate Players (whole card clickable)
         SegmentedWrapper {
+            id: dupFilterCard
             Layout.fillWidth: true
-            implicitHeight: dynamicIslandHoverRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, dupFilterRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
 
-            RowLayout {
-                id: dynamicIslandHoverRow
+            RippleButton {
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    Layout.maximumWidth: 400 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Dynamic Island Hover"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Show the media controls popup when hovering over the Dynamic Island."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                        wrapMode: Text.Wrap
-                        Layout.fillWidth: true
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: dupFilterCard.rTopLeft
+                topRightRadius: dupFilterCard.rTopRight
+                bottomLeftRadius: dupFilterCard.rBottomLeft
+                bottomRightRadius: dupFilterCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.media) {
+                        Config.options.media.filterDuplicatePlayers = !Config.options.media.filterDuplicatePlayers;
                     }
                 }
-                Item { Layout.fillWidth: true }
 
-                // Custom Switch
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Hide native browser players while Plasma browser integration is active, and merge duplicate entries.")
+                }
+            }
+
+            RowLayout {
+                id: dupFilterRow
+                anchors.fill: parent
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "filter_list"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Filter Duplicate Players")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 AndroidToggle {
-                        checked: (Config.ready && Config.options.media && Config.options.media.enableMediaHover)
-                        onToggled: {
-                            if (Config.ready && Config.options.media) {
-                                Config.options.media.enableMediaHover = !Config.options.media.enableMediaHover;
-                    }
+                    checked: (Config.ready && Config.options.media && (Config.options.media.filterDuplicatePlayers ?? true))
+                    onToggled: {
+                        if (Config.ready && Config.options.media) {
+                            Config.options.media.filterDuplicatePlayers = !Config.options.media.filterDuplicatePlayers;
+                        }
                     }
                 }
             }
         }
 
-        // --- Notch Media Style (Only visible if Hover is enabled) ---
+        // Dynamic Island Hover (whole card clickable)
         SegmentedWrapper {
+            id: islandHoverCard
             Layout.fillWidth: true
-            implicitHeight: notchMediaStyleRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, dynamicIslandHoverRow.implicitHeight)
             orientation: Qt.Vertical
-            maxRadius: 20 * Appearance.effectiveScale
+            color: Appearance.m3colors.m3surfaceContainerHigh
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: islandHoverCard.rTopLeft
+                topRightRadius: islandHoverCard.rTopRight
+                bottomLeftRadius: islandHoverCard.rBottomLeft
+                bottomRightRadius: islandHoverCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.media) {
+                        Config.options.media.enableMediaHover = !Config.options.media.enableMediaHover;
+                    }
+                }
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Show the media controls popup when hovering over the Dynamic Island.")
+                }
+            }
+
+            RowLayout {
+                id: dynamicIslandHoverRow
+                anchors.fill: parent
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "touch_app"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Dynamic Island Hover")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
+                AndroidToggle {
+                    checked: (Config.ready && Config.options.media && Config.options.media.enableMediaHover)
+                    onToggled: {
+                        if (Config.ready && Config.options.media) {
+                            Config.options.media.enableMediaHover = !Config.options.media.enableMediaHover;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Notch Media Style
+        SegmentedWrapper {
+            id: notchStyleCard
+            Layout.fillWidth: true
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, notchMediaStyleRow.implicitHeight)
+            orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
             visible: Config.ready && Config.options.media && Config.options.media.enableMediaHover
+
+            MouseArea {
+                id: notchStyleHoverArea
+                anchors.fill: parent
+                acceptedButtons: Qt.NoButton
+                hoverEnabled: true
+                StyledToolTip {
+                    extraVisibleCondition: false
+                    alternativeVisibleCondition: notchStyleHoverArea.containsMouse
+                    text: I18nService.tr("Choose between a compact mini HUD or a full-featured media card.")
+                }
+            }
 
             RowLayout {
                 id: notchMediaStyleRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
 
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
+                MaterialSymbol {
+                    text: "style"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Notch Media Style")
+                    color: Appearance.colors.colOnLayer1
                     Layout.fillWidth: true
-                    StyledText {
-                        text: "Notch Media Style"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Choose between a compact mini HUD or a full-featured media card."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                        wrapMode: Text.Wrap
-                        Layout.fillWidth: true
-                    }
                 }
 
                 RowLayout {
                     spacing: 2 * Appearance.effectiveScale
                     Repeater {
                         model: [
-                            { id: "mini", label: "Mini HUD" },
-                            { id: "full", label: "Full Card" }
+                            { id: "mini", label: I18nService.tr("Mini HUD") },
+                            { id: "full", label: I18nService.tr("Full Card") }
                         ]
                         delegate: SegmentedButton {
                             required property var modelData

@@ -1,4 +1,5 @@
 import "../../../../core"
+import "../../../../services"
 import "../../../../widgets"
 import QtQuick
 import QtQuick.Layouts
@@ -12,14 +13,26 @@ Rectangle {
     opacity: weatherServiceOn ? 1.0 : 0.5
     Behavior on opacity { NumberAnimation { duration: 200 } }
     Layout.fillWidth: true
-    implicitHeight: 96 * Appearance.effectiveScale
-    radius: 24 * Appearance.effectiveScale
+    implicitHeight: 120 * Appearance.effectiveScale
+    radius: 20 * Appearance.effectiveScale
     color: Appearance.m3colors.m3surfaceContainerHigh
 
     SearchHandler { 
         searchString: "Weather"
         visible: rootWeatherSettings.visible
-        aliases: ["Widget", "Weather", "Cuaca", "Temp", "Temperature"]
+        aliases: ["Widget", "Weather", "Temp", "Temperature"]
+    }
+
+    // Whole-tile click toggles the widget
+    RippleButton {
+        anchors.fill: parent
+        buttonRadius: parent.radius
+        colBackground: "transparent"
+        onClicked: {
+            if (Config.ready && Config.options.appearance && Config.options.appearance.weatherWidget) {
+                Config.options.appearance.weatherWidget.showOnDesktop = !Config.options.appearance.weatherWidget.showOnDesktop
+            }
+        }
     }
 
     // Top row container (Icon & Toggle)
@@ -70,18 +83,16 @@ Rectangle {
             spacing: 0
             
             StyledText {
-                text: "Weather"
-                font.pixelSize: Appearance.font.pixelSize.normal
-                font.weight: Font.DemiBold
+                text: I18nService.tr("Weather")
                 color: Appearance.colors.colOnLayer1
             }
             StyledText {
                 id: statusText
                 text: {
                     if (!rootWeatherSettings.weatherServiceOn)
-                        return "Enable Weather Service first"
+                        return I18nService.tr("Enable Weather Service first")
                     const on = Config.ready && Config.options.appearance?.weatherWidget?.showOnDesktop
-                    return on ? "Enabled" : "Disabled"
+                    return on ? I18nService.tr("Enabled") : I18nService.tr("Disabled")
                 }
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
@@ -91,7 +102,7 @@ Rectangle {
         Item { Layout.fillWidth: true } // Spacer
 
         StyledText {
-            text: "Reset Position"
+            text: I18nService.tr("Reset Position")
             font.pixelSize: Appearance.font.pixelSize.small
             color: maResetWeather.containsMouse ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
             Layout.alignment: Qt.AlignBottom

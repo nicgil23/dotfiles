@@ -30,19 +30,20 @@ Flickable {
     ColumnLayout {
         id: mainCol
         width: parent.width - (24 * Appearance.effectiveScale)
-        spacing: 32 * Appearance.effectiveScale
+        spacing: 24 * Appearance.effectiveScale
 
         // ── Header ──
         ColumnLayout {
             spacing: 4 * Appearance.effectiveScale
             StyledText {
-                text: "System"
-                font.pixelSize: Math.round(24 * Appearance.effectiveScale)
+                text: I18nService.tr("System")
+                font.pixelSize: Appearance.font.pixelSize.huge
+                font.family: Appearance.font.family.title
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer1
             }
             StyledText {
-                text: "Date & time, language, storage paths, performance, and system behavior."
+                text: I18nService.tr("Date & time, language, storage paths, performance, and system behavior.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colSubtext
             }
@@ -59,6 +60,9 @@ Flickable {
 
         // ── Performance Monitoring ──
         SysPerformance { Layout.fillWidth: true }
+
+        // ── Game Mode ──
+        SysGameMode { Layout.fillWidth: true }
 
         // ── Power Management ──
         SysPower { Layout.fillWidth: true }

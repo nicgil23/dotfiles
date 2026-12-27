@@ -19,19 +19,20 @@ Flickable {
     ColumnLayout {
         id: mainCol
         width: parent.width - (24 * Appearance.effectiveScale)
-        spacing: 32 * Appearance.effectiveScale
+        spacing: 24 * Appearance.effectiveScale
 
         // ── Header ──
         ColumnLayout {
             spacing: 4 * Appearance.effectiveScale
             StyledText {
-                text: "Profile"
-                font.pixelSize: Math.round(24 * Appearance.effectiveScale)
+                text: I18nService.tr("Profile")
+                font.pixelSize: Appearance.font.pixelSize.huge
+                font.family: Appearance.font.family.title
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer1
             }
             StyledText {
-                text: "Avatar, display name, hostname, and configuration presets."
+                text: I18nService.tr("Avatar, display name, hostname, and configuration presets.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colSubtext
             }

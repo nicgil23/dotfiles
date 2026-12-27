@@ -23,20 +23,7 @@ Flickable {
     ColumnLayout {
         id: mainCol
         width: parent.width - (24 * Appearance.effectiveScale)
-        anchors.margins: 4 * Appearance.effectiveScale
-        spacing: 32 * Appearance.effectiveScale
-        
-        SearchHandler {
-            visible: false
-            searchString: "Widgets"
-            aliases: ["Widget", "Desktop"]
-        }
-        
-        SearchHandler {
-            visible: false
-            searchString: "Desktop Clock"
-            aliases: ["Clock", "Time", "Watch", "Clock Style"]
-        }
+        spacing: 24 * Appearance.effectiveScale
 
         // ── Header Section ──
         ColumnLayout {
@@ -45,19 +32,25 @@ Flickable {
             visible: !root.isOnboarding
 
             StyledText {
-                text: "Widgets"
+                text: I18nService.tr("Widgets")
                 font.pixelSize: Appearance.font.pixelSize.huge
+                font.family: Appearance.font.family.title
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer1
             }
 
             StyledText {
-                text: "Manage your desktop widgets."
+                text: I18nService.tr("Manage your desktop widgets.")
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colSubtext
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
             }
+        }
+
+        SearchHandler {
+            searchString: "Desktop Clock"
+            aliases: ["Clock"]
         }
 
         // ── Desktop Clock Settings ──
@@ -83,6 +76,9 @@ Flickable {
             WsSystemMonitor { Layout.fillWidth: true }
             WsWeather { Layout.fillWidth: true }
             WsCurrency { Layout.fillWidth: true }
+            WsGithub { Layout.fillWidth: true }
         }
+
+        Item { Layout.fillHeight: true; Layout.preferredHeight: 32 * Appearance.effectiveScale }
     }
 }

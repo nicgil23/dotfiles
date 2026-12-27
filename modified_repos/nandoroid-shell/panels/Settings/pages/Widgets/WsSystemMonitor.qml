@@ -1,4 +1,5 @@
 import "../../../../core"
+import "../../../../services"
 import "../../../../widgets"
 import QtQuick
 import QtQuick.Layouts
@@ -8,14 +9,26 @@ Rectangle {
     id: rootSystemMonitorSettings
     visible: Config.ready && Config.options.appearance && Config.options.appearance.systemMonitor
     Layout.fillWidth: true
-    implicitHeight: 96 * Appearance.effectiveScale
-    radius: 24 * Appearance.effectiveScale
+    implicitHeight: 120 * Appearance.effectiveScale
+    radius: 20 * Appearance.effectiveScale
     color: Appearance.m3colors.m3surfaceContainerHigh
 
     SearchHandler { 
         searchString: "System Monitor"
         visible: rootSystemMonitorSettings.visible
         aliases: ["Widget", "System", "Monitor", "CPU", "RAM", "Battery", "Disk"]
+    }
+
+    // Whole-tile click toggles the widget
+    RippleButton {
+        anchors.fill: parent
+        buttonRadius: parent.radius
+        colBackground: "transparent"
+        onClicked: {
+            if (Config.ready && Config.options.appearance && Config.options.appearance.systemMonitor) {
+                Config.options.appearance.systemMonitor.showOnDesktop = !Config.options.appearance.systemMonitor.showOnDesktop
+            }
+        }
     }
 
     // Top row container (Icon & Toggle)
@@ -64,14 +77,12 @@ Rectangle {
             spacing: 0
             
             StyledText {
-                text: "Resources"
-                font.pixelSize: Appearance.font.pixelSize.normal
-                font.weight: Font.DemiBold
+                text: I18nService.tr("Resources")
                 color: Appearance.colors.colOnLayer1
             }
             StyledText {
                 id: statusText
-                text: (Config.ready && Config.options.appearance && Config.options.appearance.systemMonitor && Config.options.appearance.systemMonitor.showOnDesktop) ? "Enabled" : "Disabled"
+                text: (Config.ready && Config.options.appearance && Config.options.appearance.systemMonitor && Config.options.appearance.systemMonitor.showOnDesktop) ? I18nService.tr("Enabled") : I18nService.tr("Disabled")
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
             }
@@ -80,7 +91,7 @@ Rectangle {
         Item { Layout.fillWidth: true } // Spacer
 
         StyledText {
-            text: "Reset Position"
+            text: I18nService.tr("Reset Position")
             font.pixelSize: Appearance.font.pixelSize.small
             color: maResetMonitor.containsMouse ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
             Layout.alignment: Qt.AlignBottom

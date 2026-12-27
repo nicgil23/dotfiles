@@ -20,7 +20,7 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
@@ -31,8 +31,9 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Disk Monitoring"
+                text: I18nService.tr("Disk Monitoring")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
@@ -41,7 +42,7 @@ ColumnLayout {
         // List of monitored disks
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4 * Appearance.effectiveScale
+            spacing: 2 * Appearance.effectiveScale
 
             Repeater {
                 model: (Config.ready && Config.options.system) ? Config.options.system.monitoredDisks : []
@@ -49,29 +50,28 @@ ColumnLayout {
                     required property var modelData
                     required property int index
                     Layout.fillWidth: true
-                    implicitHeight: 64 * Appearance.effectiveScale
+                    implicitHeight: Math.max(64 * Appearance.effectiveScale, diskRow.implicitHeight)
                     orientation: Qt.Vertical
-                    smallRadius: 8 * Appearance.effectiveScale
-                    fullRadius: 20 * Appearance.effectiveScale
                     color: Appearance.m3colors.m3surfaceContainerHigh
 
                     // Manual rounding for joined list
                     forceFirst: index === 0
-                    forceLast: false 
+                    forceLast: false
                     forceNotStandalone: true
 
                     RowLayout {
+                        id: diskRow
                         anchors.fill: parent
-                        anchors.leftMargin: 20 * Appearance.effectiveScale
-                        anchors.rightMargin: 12 * Appearance.effectiveScale
+                        anchors {
+                            leftMargin: 16 * Appearance.effectiveScale
+                            rightMargin: 12 * Appearance.effectiveScale
+                        }
                         spacing: 16 * Appearance.effectiveScale
 
                         ColumnLayout {
                             spacing: 2 * Appearance.effectiveScale
                             StyledText {
                                 text: modelData.alias !== "" ? modelData.alias : modelData.path
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                font.weight: Font.Medium
                                 color: Appearance.colors.colOnLayer1
                             }
                             StyledText {
@@ -114,12 +114,12 @@ ColumnLayout {
         SegmentedWrapper {
             Layout.fillWidth: true
             Layout.topMargin: 0 // Joined to above
-            implicitHeight: addDiskInner.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: addDiskInner.implicitHeight + (24 * Appearance.effectiveScale)
             orientation: Qt.Vertical
             smallRadius: 8 * Appearance.effectiveScale
             fullRadius: 20 * Appearance.effectiveScale
             color: Appearance.m3colors.m3surfaceContainerHigh
-            
+
             forceFirst: (Config.ready && Config.options.system) ? Config.options.system.monitoredDisks.length === 0 : true
             forceLast: true
             forceNotStandalone: true
@@ -127,7 +127,12 @@ ColumnLayout {
             ColumnLayout {
                 id: addDiskInner
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                    topMargin: 12 * Appearance.effectiveScale
+                    bottomMargin: 12 * Appearance.effectiveScale
+                }
                 spacing: 16 * Appearance.effectiveScale
 
                 RowLayout {
@@ -142,14 +147,16 @@ ColumnLayout {
                             id: addDiskPathInput
                             Layout.fillWidth: true
                             Layout.preferredHeight: 48 * Appearance.effectiveScale
-                            placeholder: "Mount path (e.g. /home)"
+                            inputRadius: 24
+                            placeholder: I18nService.tr("Mount path (e.g. /home)")
                         }
 
                         StyledTextInput {
                             id: addDiskAliasInput
                             Layout.fillWidth: true
                             Layout.preferredHeight: 48 * Appearance.effectiveScale
-                            placeholder: "Alias (e.g. Work)"
+                            inputRadius: 24
+                            placeholder: I18nService.tr("Alias (e.g. Work)")
                         }
                     }
 

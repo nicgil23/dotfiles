@@ -5,13 +5,12 @@ import "../../../../core/functions" as Functions
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import Qt5Compat.GraphicalEffects
 import Quickshell
 
 ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
-    
+
     SearchHandler {
         searchString: "Performance"
         aliases: ["CPU", "RAM", "Monitoring", "Interval", "Update", "Refresh", "System Monitor"]
@@ -19,7 +18,7 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
@@ -30,8 +29,9 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Performance Monitoring"
+                text: I18nService.tr("Performance Monitoring")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
@@ -39,55 +39,49 @@ ColumnLayout {
 
         SegmentedWrapper {
             Layout.fillWidth: true
-            implicitHeight: intervalRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, intervalRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
+
+            MouseArea {
+                id: intervalHoverArea
+                anchors.fill: parent
+                acceptedButtons: Qt.NoButton
+                hoverEnabled: true
+                StyledToolTip {
+                    extraVisibleCondition: false
+                    alternativeVisibleCondition: intervalHoverArea.containsMouse
+                    text: I18nService.tr("How often to refresh system data (statusbar, quick settings, desktop widget).")
+                }
+            }
 
             RowLayout {
                 id: intervalRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Update Interval"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "How often to refresh system data (statusbar, quick settings, desktop widget)."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
+                spacing: 16 * Appearance.effectiveScale
 
-                Item { Layout.fillWidth: true }
-
-                StyledSlider {
-                    id: intervalSlider
-                    Layout.preferredWidth: 200 * Appearance.effectiveScale
-                    value: Config.ready ? Config.options.appearance.systemMonitor.updateInterval : 3000
-                    defaultValue: 3000
-                    from: 1000; to: 10000; stepSize: 500
-                    onMoved: if (Config.ready) Config.options.appearance.systemMonitor.updateInterval = Math.round(value)
+                MaterialSymbol {
+                    text: "speed"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
                 }
-
                 StyledText {
-                    text: {
-                        let ms = Config.ready ? Config.options.appearance.systemMonitor.updateInterval : 3000;
-                        if (ms < 2000) return ms + "ms";
-                        return (ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1) + "s";
-                    }
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    font.weight: Font.Medium
+                    text: I18nService.tr("Update Interval")
                     color: Appearance.colors.colOnLayer1
-                    Layout.preferredWidth: 48 * Appearance.effectiveScale
-                    horizontalAlignment: Text.AlignRight
+                    Layout.fillWidth: true
+                }
+
+                StyledStepper {
+                    id: intervalStepper
+                    value: Config.ready ? Config.options.appearance.systemMonitor.updateInterval : 3000
+                    from: 1000; to: 10000; stepSize: 500
+                    decimals: 0
+                    suffix: "ms"
+                    onValueChanged: if (Config.ready) Config.options.appearance.systemMonitor.updateInterval = Math.round(value)
                 }
             }
         }

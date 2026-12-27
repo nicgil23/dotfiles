@@ -22,7 +22,6 @@ ColumnLayout {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 12 * Appearance.effectiveScale
                 spacing: 16 * Appearance.effectiveScale
     
                 RowLayout {
@@ -34,8 +33,9 @@ ColumnLayout {
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
-                        text: "Screen Decor"
+                        text: I18nService.tr("Screen Decor")
                         font.pixelSize: Appearance.font.pixelSize.large
+                        font.family: Appearance.font.family.title
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
                         Layout.fillWidth: true
@@ -44,27 +44,30 @@ ColumnLayout {
     
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 4 * Appearance.effectiveScale
+                    spacing: 2 * Appearance.effectiveScale
     
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: screenCornerToggleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, screenCornerToggleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: screenCornerToggleRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Rounded screen corners"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Rounded screen corners"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { val: 0, label: "Off" },
-                                        { val: 1, label: "Adaptive" },
-                                        { val: 2, label: "Always" }
+                                        { val: 0, label: I18nService.tr("Off") },
+                                        { val: 1, label: I18nService.tr("Adaptive") },
+                                        { val: 2, label: I18nService.tr("Always") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -83,14 +86,17 @@ ColumnLayout {
     
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: screenCornerRadRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, screenCornerRadRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         visible: Config.ready && (Config.options.appearance.screenCorners ? Config.options.appearance.screenCorners.mode : 1) > 0
                         RowLayout {
                             id: screenCornerRadRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             
                             RowLayout {
@@ -98,24 +104,20 @@ ColumnLayout {
                                 Layout.preferredWidth: 70 * Appearance.effectiveScale
                                 MaterialSymbol { text: "straighten"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
                                 StyledText { 
-                                    text: "Corner radius"
+                                    text: I18nService.tr("Corner radius")
                                     Layout.fillWidth: true
                                     color: Appearance.colors.colOnLayer1 
                                 }
                             }
 
-                            StyledSlider {
-                                Layout.fillWidth: true
+                            StyledStepper {
+                                Layout.alignment: Qt.AlignVCenter
                                 from: 0; to: 100; stepSize: 1
+                                decimals: 0
+                                suffix: "px"
                                 value: Config.ready && Config.options.appearance.screenCorners ? Config.options.appearance.screenCorners.radius : 20
-                                onMoved: if (Config.ready && Config.options.appearance.screenCorners)
+                                onValueChanged: if (Config.ready && Config.options.appearance.screenCorners)
                                     Config.options.appearance.screenCorners.radius = Math.round(value)
-                            }
-                            StyledText {
-                                text: Math.round(Config.ready && Config.options.appearance.screenCorners ? Config.options.appearance.screenCorners.radius : 20).toString() + "px"
-                                color: Appearance.colors.colOnLayer1
-                                Layout.preferredWidth: 40 * Appearance.effectiveScale
-                                horizontalAlignment: Text.AlignRight
                             }
                         }
                     }

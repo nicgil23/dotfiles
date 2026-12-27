@@ -11,15 +11,15 @@ import Quickshell
 ColumnLayout {
     Layout.fillWidth: true
     spacing: 0
-    
-    SearchHandler { 
+
+    SearchHandler {
         searchString: "Screenshot"
         aliases: ["Screen Record", "Screen Capture", "Screen Snip", "Capture", "Recording", "Save Path", "Storage", "Screenshot Path", "Recording Path"]
     }
 
     ColumnLayout {
         Layout.fillWidth: true
-        spacing: 4 * Appearance.effectiveScale
+        spacing: 2 * Appearance.effectiveScale
 
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
@@ -30,171 +30,300 @@ ColumnLayout {
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Screenshot & Screen Record"
+                text: I18nService.tr("Screenshot & Screen Record")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
             }
         }
 
-        // 1. Auto Save Switch
+        // Auto Save Screenshots (whole card clickable)
         SegmentedWrapper {
+            id: autoSaveCard
             Layout.fillWidth: true
-            implicitHeight: autoSaveRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, autoSaveRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
-            
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: autoSaveCard.rTopLeft
+                topRightRadius: autoSaveCard.rTopRight
+                bottomLeftRadius: autoSaveCard.rBottomLeft
+                bottomRightRadius: autoSaveCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.screenshot) {
+                        Config.options.screenshot.autoSave = !Config.options.screenshot.autoSave;
+                    }
+                }
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Automatically save screenshots to the storage folder.")
+                }
+            }
+
             RowLayout {
                 id: autoSaveRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Auto Save Screenshots"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Automatically save screenshots to the storage folder."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                
-                Item { Layout.fillWidth: true }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "photo_camera"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Auto Save Screenshots")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 AndroidToggle {
-                        checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.autoSave)
-                        onToggled: {
-                            if (Config.ready && Config.options.screenshot) {
-                                Config.options.screenshot.autoSave = !Config.options.screenshot.autoSave;
-                    }
+                    checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.autoSave)
+                    onToggled: {
+                        if (Config.ready && Config.options.screenshot) {
+                            Config.options.screenshot.autoSave = !Config.options.screenshot.autoSave;
+                        }
                     }
                 }
             }
         }
 
-        // 2. Auto Copy Switch
+        // Auto Copy to Clipboard (whole card clickable)
         SegmentedWrapper {
+            id: autoCopyCard
             Layout.fillWidth: true
-            implicitHeight: autoCopyRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, autoCopyRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
-            
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: autoCopyCard.rTopLeft
+                topRightRadius: autoCopyCard.rTopRight
+                bottomLeftRadius: autoCopyCard.rBottomLeft
+                bottomRightRadius: autoCopyCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.screenshot) {
+                        Config.options.screenshot.autoCopy = !Config.options.screenshot.autoCopy;
+                    }
+                }
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Automatically copy the screenshot to your clipboard.")
+                }
+            }
+
             RowLayout {
                 id: autoCopyRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Auto Copy to Clipboard"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Automatically copy the screenshot to your clipboard."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                
-                Item { Layout.fillWidth: true }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "content_copy"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Auto Copy to Clipboard")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 AndroidToggle {
-                        checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.autoCopy)
-                        onToggled: {
-                            if (Config.ready && Config.options.screenshot) {
-                                Config.options.screenshot.autoCopy = !Config.options.screenshot.autoCopy;
-                    }
+                    checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.autoCopy)
+                    onToggled: {
+                        if (Config.ready && Config.options.screenshot) {
+                            Config.options.screenshot.autoCopy = !Config.options.screenshot.autoCopy;
+                        }
                     }
                 }
             }
         }
 
-        // 3. Show Preview Switch
+        // Android-style Preview (whole card clickable)
         SegmentedWrapper {
+            id: previewCard
             Layout.fillWidth: true
-            implicitHeight: previewRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, previewRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
-            
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: previewCard.rTopLeft
+                topRightRadius: previewCard.rTopRight
+                bottomLeftRadius: previewCard.rBottomLeft
+                bottomRightRadius: previewCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.screenshot) {
+                        Config.options.screenshot.showPreview = !Config.options.screenshot.showPreview;
+                    }
+                }
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Display a floating preview overlay after capturing.")
+                }
+            }
+
             RowLayout {
                 id: previewRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                ColumnLayout {
-                    spacing: 2 * Appearance.effectiveScale
-                    StyledText {
-                        text: "Show Android-style Preview"
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        font.weight: Font.Medium
-                        color: Appearance.colors.colOnLayer1
-                    }
-                    StyledText {
-                        text: "Display a floating preview overlay after capturing."
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        color: Appearance.colors.colSubtext
-                    }
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                
-                Item { Layout.fillWidth: true }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "visibility"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Show Android-style Preview")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 AndroidToggle {
-                        checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.showPreview)
-                        onToggled: {
-                            if (Config.ready && Config.options.screenshot) {
-                                Config.options.screenshot.showPreview = !Config.options.screenshot.showPreview;
-                    }
+                    checked: (Config.ready && Config.options.screenshot && Config.options.screenshot.showPreview)
+                    onToggled: {
+                        if (Config.ready && Config.options.screenshot) {
+                            Config.options.screenshot.showPreview = !Config.options.screenshot.showPreview;
+                        }
                     }
                 }
             }
         }
 
-        // 4. Screenshot Save Path
+        // Satty Annotation (whole card clickable)
         SegmentedWrapper {
+            id: sattyCard
             Layout.fillWidth: true
-            implicitHeight: pathRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, sattyRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: sattyCard.rTopLeft
+                topRightRadius: sattyCard.rTopRight
+                bottomLeftRadius: sattyCard.rBottomLeft
+                bottomRightRadius: sattyCard.rBottomRight
+                onClicked: {
+                    if (Config.ready && Config.options.regionSelector && Config.options.regionSelector.annotation) {
+                        Config.options.regionSelector.annotation.useSatty = !Config.options.regionSelector.annotation.useSatty;
+                    }
+                }
+
+                StyledToolTip {
+                    extraVisibleCondition: parent.hovered || parent.realHovered
+                    text: I18nService.tr("Use Satty (modern GTK4) instead of Swappy (classic GTK3) for editing.")
+                }
+            }
+
+            RowLayout {
+                id: sattyRow
+                anchors.fill: parent
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
+                }
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "edit"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Use Satty for Annotation")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
+                AndroidToggle {
+                    checked: (Config.ready && Config.options.regionSelector && Config.options.regionSelector.annotation && Config.options.regionSelector.annotation.useSatty)
+                    onToggled: {
+                        if (Config.ready && Config.options.regionSelector && Config.options.regionSelector.annotation) {
+                            Config.options.regionSelector.annotation.useSatty = !Config.options.regionSelector.annotation.useSatty;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Screenshot Save Path (whole card focuses the input)
+        SegmentedWrapper {
+            id: pathCard
+            Layout.fillWidth: true
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, pathRow.implicitHeight)
+            orientation: Qt.Vertical
+            color: Appearance.m3colors.m3surfaceContainerHigh
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: pathCard.rTopLeft
+                topRightRadius: pathCard.rTopRight
+                bottomLeftRadius: pathCard.rBottomLeft
+                bottomRightRadius: pathCard.rBottomRight
+                onClicked: pathInput.forceActiveFocus()
+            }
 
             RowLayout {
                 id: pathRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                StyledText {
-                    text: "Screenshot Path"
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    font.weight: Font.Medium
-                    color: Appearance.colors.colOnLayer1
-                    Layout.preferredWidth: 200 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "folder_open"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Screenshot Path")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 StyledTextInput {
                     id: pathInput
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 48 * Appearance.effectiveScale
+                    Layout.preferredWidth: 250 * Appearance.effectiveScale
+                    inputRadius: 24
                     text: (Config.ready && Config.options.screenshot) ? Functions.FileUtils.shortenHomePath(Config.options.screenshot.savePath) : ""
-                    placeholder: "Enter screenshot directory path"
+                    placeholder: I18nService.tr("Enter screenshot directory path")
                     onEditingFinished: {
                         if (Config.ready && Config.options.screenshot) {
                             Config.options.screenshot.savePath = Functions.FileUtils.expandHomePath(Functions.FileUtils.trimFileProtocol(text));
@@ -204,35 +333,52 @@ ColumnLayout {
             }
         }
 
-        // 5. Recording Save Path
+        // Recording Save Path (whole card focuses the input)
         SegmentedWrapper {
+            id: recordPathCard
             Layout.fillWidth: true
-            implicitHeight: recordPathRow.implicitHeight + 40 * Appearance.effectiveScale
+            implicitHeight: Math.max(64 * Appearance.effectiveScale, recordPathRow.implicitHeight)
             orientation: Qt.Vertical
             color: Appearance.m3colors.m3surfaceContainerHigh
-            smallRadius: 8 * Appearance.effectiveScale
-            fullRadius: 20 * Appearance.effectiveScale
+
+            RippleButton {
+                anchors.fill: parent
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                buttonRadius: 0
+                topLeftRadius: recordPathCard.rTopLeft
+                topRightRadius: recordPathCard.rTopRight
+                bottomLeftRadius: recordPathCard.rBottomLeft
+                bottomRightRadius: recordPathCard.rBottomRight
+                onClicked: recordPathInput.forceActiveFocus()
+            }
 
             RowLayout {
                 id: recordPathRow
                 anchors.fill: parent
-                anchors.margins: 20 * Appearance.effectiveScale
-                spacing: 20 * Appearance.effectiveScale
-
-                StyledText {
-                    text: "Recording Path"
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    font.weight: Font.Medium
-                    color: Appearance.colors.colOnLayer1
-                    Layout.preferredWidth: 200 * Appearance.effectiveScale
+                anchors {
+                    leftMargin: 16 * Appearance.effectiveScale
+                    rightMargin: 16 * Appearance.effectiveScale
                 }
-                
+                spacing: 16 * Appearance.effectiveScale
+
+                MaterialSymbol {
+                    text: "videocam"
+                    iconSize: 24 * Appearance.effectiveScale
+                    color: Appearance.colors.colPrimary
+                }
+                StyledText {
+                    text: I18nService.tr("Recording Path")
+                    color: Appearance.colors.colOnLayer1
+                    Layout.fillWidth: true
+                }
+
                 StyledTextInput {
                     id: recordPathInput
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 48 * Appearance.effectiveScale
+                    Layout.preferredWidth: 250 * Appearance.effectiveScale
+                    inputRadius: 24
                     text: (Config.ready && Config.options.screenshot) ? Functions.FileUtils.shortenHomePath(Config.options.screenshot.recordPath) : ""
-                    placeholder: "Enter recording directory path"
+                    placeholder: I18nService.tr("Enter recording directory path")
                     onEditingFinished: {
                         if (Config.ready && Config.options.screenshot) {
                             Config.options.screenshot.recordPath = Functions.FileUtils.expandHomePath(Functions.FileUtils.trimFileProtocol(text));
@@ -243,4 +389,3 @@ ColumnLayout {
         }
     }
 }
-

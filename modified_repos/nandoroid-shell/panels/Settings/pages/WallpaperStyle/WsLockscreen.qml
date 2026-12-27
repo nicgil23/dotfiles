@@ -14,10 +14,10 @@ ColumnLayout {
     spacing: 0
     // ── Lockscreen Section ──
     ColumnLayout {
-                id: lockscreenStyleSection
-                Layout.fillWidth: true
-                Layout.topMargin: 12 * Appearance.effectiveScale
-                spacing: 4 * Appearance.effectiveScale
+        id: lockscreenStyleSection
+        Layout.fillWidth: true
+        Layout.bottomMargin: 16 * Appearance.effectiveScale
+        spacing: 4 * Appearance.effectiveScale
                 
                 SearchHandler { 
                     visible: false
@@ -42,8 +42,9 @@ ColumnLayout {
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
-                        text: "Lockscreen"
+                        text: I18nService.tr("Lockscreen")
                         font.pixelSize: Appearance.font.pixelSize.large
+                        font.family: Appearance.font.family.title
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
                         Layout.fillWidth: true
@@ -52,21 +53,38 @@ ColumnLayout {
     
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 4 * Appearance.effectiveScale
+                    spacing: 2 * Appearance.effectiveScale
     
                     // ── Show Weather ──────────────
                     SegmentedWrapper {
+                        id: showWeatherCard
                         Layout.fillWidth: true
-                        implicitHeight: showWeatherRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, showWeatherRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
+
+                        RippleButton {
+                            anchors.fill: parent
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                            buttonRadius: 0
+                            topLeftRadius: showWeatherCard.rTopLeft
+                            topRightRadius: showWeatherCard.rTopRight
+                            bottomLeftRadius: showWeatherCard.rBottomLeft
+                            bottomRightRadius: showWeatherCard.rBottomRight
+                            onClicked: if(Config.ready) Config.options.lock.showWeather = !Config.options.lock.showWeather
+                        }
+
                         RowLayout {
                             id: showWeatherRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "cloud"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show Weather Text"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Show Weather Text"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
                                 checked: Config.ready && Config.options.lock.showWeather
                                 onToggled: if(Config.ready) Config.options.lock.showWeather = !Config.options.lock.showWeather
@@ -78,24 +96,26 @@ ColumnLayout {
                     SegmentedWrapper {
                         Layout.fillWidth: true
                         visible: Config.ready && (Config.options.lock?.showWeather ?? true)
-                        implicitHeight: weatherTextRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, weatherTextRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: weatherTextRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "palette"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Weather text color"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Weather text color"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "adaptive", label: "Adaptive" },
-                                        { id: "light",    label: "Light" },
-                                        { id: "dark",     label: "Dark" }
+                                        { id: "adaptive", label: I18nService.tr("Adaptive") },
+                                        { id: "light",    label: I18nService.tr("Light") },
+                                        { id: "dark",     label: I18nService.tr("Dark") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -114,59 +134,36 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Show Clock on Lockscreen ──────────────
-                    SegmentedWrapper {
-                        Layout.fillWidth: true
-                        implicitHeight: showLockscreenClockRow.implicitHeight + (32 * Appearance.effectiveScale)
-                        orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
-                        color: Appearance.m3colors.m3surfaceContainerHigh
-                        RowLayout {
-                            id: showLockscreenClockRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "schedule"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show clock on lockscreen"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                            AndroidToggle {
-                                checked: Config.ready && (Config.options.lock?.showClock ?? true)
-                                onToggled: if(Config.ready) Config.options.lock.showClock = !Config.options.lock.showClock
-                            }
-                        }
-                    }
-
-                    // ── Show Date ──────────────
-                    SegmentedWrapper {
-                        Layout.fillWidth: true
-                        implicitHeight: showLockscreenDateRow.implicitHeight + (32 * Appearance.effectiveScale)
-                        orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
-                        color: Appearance.m3colors.m3surfaceContainerHigh
-                        RowLayout {
-                            id: showLockscreenDateRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "event"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show date on lockscreen"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                            AndroidToggle {
-                                checked: Config.ready && Config.options.appearance.clock.showLockscreenDate
-                                onToggled: if(Config.ready) Config.options.appearance.clock.showLockscreenDate = !Config.options.appearance.clock.showLockscreenDate
-                            }
-                        }
-                    }
-
                     // ── Show Media Controls ──────────────
                     SegmentedWrapper {
+                        id: showMediaCard
                         Layout.fillWidth: true
-                        implicitHeight: showMediaRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, showMediaRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
+
+                        RippleButton {
+                            anchors.fill: parent
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                            buttonRadius: 0
+                            topLeftRadius: showMediaCard.rTopLeft
+                            topRightRadius: showMediaCard.rTopRight
+                            bottomLeftRadius: showMediaCard.rBottomLeft
+                            bottomRightRadius: showMediaCard.rBottomRight
+                            onClicked: if(Config.ready) Config.options.lock.showMediaCard = !Config.options.lock.showMediaCard
+                        }
+
                         RowLayout {
                             id: showMediaRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "movie"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show Media Controls"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Show Media Controls"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
                                 checked: Config.ready && Config.options.lock.showMediaCard
                                 onToggled: if(Config.ready) Config.options.lock.showMediaCard = !Config.options.lock.showMediaCard
@@ -174,42 +171,62 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Show Wave Visualizer (Cava) ──────────────
+                    // ── Show Clock on Lockscreen ──
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: showCavaRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, showClockRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
-                            id: showCavaRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            id: showClockRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
                             spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "graphic_eq"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show Audio Visualizer (Cava)"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            MaterialSymbol { text: "schedule"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Show clock on lockscreen"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
-                                checked: Config.ready && Config.options.lock.showCava
-                                onToggled: if(Config.ready) Config.options.lock.showCava = !Config.options.lock.showCava
+                                checked: Config.ready && Config.options.lock ? (Config.options.lock.showClock ?? true) : true
+                                onToggled: if (Config.ready && Config.options.lock) Config.options.lock.showClock = !Config.options.lock.showClock
                             }
                         }
                     }
 
-                    // ── Show Foreground Masking Button ──────────────
+                    // ── Show Date on Lockscreen ──
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: showFgMaskRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, showLockDateRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
-                            id: showFgMaskRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            id: showLockDateRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
                             spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "auto_fix_high"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Show Foreground Masking Button"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            MaterialSymbol { text: "calendar_today"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Show date on lockscreen"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
-                                checked: Config.ready && Config.options.lock.showForegroundIsolationButton
-                                onToggled: if(Config.ready) Config.options.lock.showForegroundIsolationButton = !Config.options.lock.showForegroundIsolationButton
+                                checked: Config.ready && Config.options.appearance.clock ? (Config.options.appearance.clock.showLockscreenDate ?? true) : true
+                                onToggled: if (Config.ready && Config.options.appearance.clock) Config.options.appearance.clock.showLockscreenDate = !Config.options.appearance.clock.showLockscreenDate
+                            }
+                        }
+                    }
+
+                    // ── Show Foreground Masking Button ──
+                    SegmentedWrapper {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, showFgBtnRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        RowLayout {
+                            id: showFgBtnRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "layers"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Show Foreground Masking Button"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            AndroidToggle {
+                                checked: Config.ready && Config.options.lock ? (Config.options.lock.showForegroundIsolationButton ?? true) : true
+                                onToggled: if (Config.ready && Config.options.lock) Config.options.lock.showForegroundIsolationButton = !Config.options.lock.showForegroundIsolationButton
                             }
                         }
                     }

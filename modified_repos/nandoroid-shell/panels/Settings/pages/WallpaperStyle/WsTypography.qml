@@ -22,20 +22,22 @@ ColumnLayout {
     }
 
     property string activeComboLabel: {
-        if (titleCombo.isOpened) return "Title Font";
-        if (numbersCombo.isOpened) return "Numbers Font";
-        if (monoCombo.isOpened) return "Monospace Font";
-        return "Main Font";
+        if (titleCombo.isOpened) return I18nService.tr("Title Font");
+        if (numbersCombo.isOpened) return I18nService.tr("Numbers Font");
+        if (monoCombo.isOpened) return I18nService.tr("Monospace Font");
+        return I18nService.tr("Main Font");
     }
 
-    SearchHandler { searchString: "Typography" }
+    SearchHandler {
+        searchString: "Typography"
+        aliases: ["Font", "Fonts", "Typeface", "Font Family"]
+    }
 
     // ── Typography Section ──
 
     
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 12 * Appearance.effectiveScale
                 spacing: 16 * Appearance.effectiveScale
                 
                 RowLayout {
@@ -47,15 +49,16 @@ ColumnLayout {
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
-                        text: "Typography"
+                        text: I18nService.tr("Typography")
                         font.pixelSize: Appearance.font.pixelSize.large
+                        font.family: Appearance.font.family.title
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
                         Layout.fillWidth: true
                     }
 
                     StyledText {
-                        text: "Refresh Font"
+                        text: I18nService.tr("Refresh Font")
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: maRefreshFont.containsMouse ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary
 
@@ -82,10 +85,12 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8 * Appearance.effectiveScale
                             z: mainCombo.isOpened ? 10 : 1
-                            StyledText { text: "Main Font"; font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Main Font"); font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
                             StyledComboBox {
                                 id: mainCombo
+                                bgRadius: height / 2
                                 Layout.fillWidth: true
+                                colBackground: Appearance.m3colors.m3surfaceContainerHigh
                                 text: Config.options.appearance.fonts.main
                                 model: SystemFonts.all
                                 onAccepted: (val) => Config.options.appearance.fonts.main = val
@@ -97,10 +102,12 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8 * Appearance.effectiveScale
                             z: titleCombo.isOpened ? 10 : 1
-                            StyledText { text: "Title Font"; font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Title Font"); font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
                             StyledComboBox {
                                 id: titleCombo
+                                bgRadius: height / 2
                                 Layout.fillWidth: true
+                                colBackground: Appearance.m3colors.m3surfaceContainerHigh
                                 text: Config.options.appearance.fonts.title
                                 model: SystemFonts.all
                                 onAccepted: (val) => Config.options.appearance.fonts.title = val
@@ -112,10 +119,12 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8 * Appearance.effectiveScale
                             z: numbersCombo.isOpened ? 10 : 1
-                            StyledText { text: "Numbers Font"; font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Numbers Font"); font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
                             StyledComboBox {
                                 id: numbersCombo
+                                bgRadius: height / 2
                                 Layout.fillWidth: true
+                                colBackground: Appearance.m3colors.m3surfaceContainerHigh
                                 text: Config.options.appearance.fonts.numbers
                                 model: SystemFonts.all
                                 onAccepted: (val) => Config.options.appearance.fonts.numbers = val
@@ -127,10 +136,12 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8 * Appearance.effectiveScale
                             z: monoCombo.isOpened ? 10 : 1
-                            StyledText { text: "Monospace Font"; font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Monospace Font"); font.weight: Font.Medium; color: Appearance.colors.colOnLayer1 }
                             StyledComboBox {
                                 id: monoCombo
+                                bgRadius: height / 2
                                 Layout.fillWidth: true
+                                colBackground: Appearance.m3colors.m3surfaceContainerHigh
                                 text: Config.options.appearance.fonts.monospace
                                 model: SystemFonts.mono
                                 onAccepted: (val) => Config.options.appearance.fonts.monospace = val
@@ -160,7 +171,7 @@ ColumnLayout {
                                 spacing: 8 * Appearance.effectiveScale
 
                                 Text {
-                                    text: "Preview"
+                                    text: I18nService.tr("Preview")
                                     font.family: Appearance.font.family.main
                                     font.pixelSize: Appearance.font.pixelSize.small
                                     font.weight: Font.Medium

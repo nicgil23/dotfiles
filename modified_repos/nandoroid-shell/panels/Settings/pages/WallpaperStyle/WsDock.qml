@@ -21,21 +21,21 @@ ColumnLayout {
     // ── Dock Section ──
     ColumnLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 12 * Appearance.effectiveScale
-        spacing: 16 * Appearance.effectiveScale
-        
+        spacing: 4 * Appearance.effectiveScale
+
         // Section Header
         RowLayout {
             spacing: 12 * Appearance.effectiveScale
-            Layout.bottomMargin: 4 * Appearance.effectiveScale
+            Layout.bottomMargin: 8 * Appearance.effectiveScale
             MaterialSymbol {
                 text: "bottom_panel_open"
                 iconSize: 24 * Appearance.effectiveScale
                 color: Appearance.colors.colPrimary
             }
             StyledText {
-                text: "Dock"
+                text: I18nService.tr("Dock")
                 font.pixelSize: Appearance.font.pixelSize.large
+                font.family: Appearance.font.family.title
                 font.weight: Font.Medium
                 color: Appearance.colors.colOnLayer1
                 Layout.fillWidth: true
@@ -44,21 +44,39 @@ ColumnLayout {
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 4 * Appearance.effectiveScale // STANDAR GAP 4px
+            spacing: 2 * Appearance.effectiveScale // STANDAR GAP 2px
 
             // ── Enable Dock ──────────────
             SegmentedWrapper {
+                id: enableCard
                 Layout.fillWidth: true
-                implicitHeight: enableRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, enableRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: enableCard.rTopLeft
+                    topRightRadius: enableCard.rTopRight
+                    bottomLeftRadius: enableCard.rBottomLeft
+                    bottomRightRadius: enableCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.dock)
+                        Config.options.dock.enable = !Config.options.dock.enable
+                }
+
                 RowLayout {
                     id: enableRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "visibility"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Enable Dock"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Enable Dock"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
                         checked: Config.ready && Config.options.dock ? Config.options.dock.enable : false
                         onToggled: if (Config.ready && Config.options.dock)
@@ -69,20 +87,38 @@ ColumnLayout {
 
             // ── Show only in Desktop ──────────────
             SegmentedWrapper {
+                id: showDesktopCard
                 Layout.fillWidth: true
-                implicitHeight: showDesktopRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, showDesktopRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: showDesktopCard.rTopLeft
+                    topRightRadius: showDesktopCard.rTopRight
+                    bottomLeftRadius: showDesktopCard.rBottomLeft
+                    bottomRightRadius: showDesktopCard.rBottomRight
+                    onClicked: showDesktopToggle.toggled()
+                }
+
                 RowLayout {
                     id: showDesktopRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "desktop_windows"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show Only in Desktop"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Show Only in Desktop"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
+                        id: showDesktopToggle
                         checked: Config.ready && Config.options.dock ? Config.options.dock.showOnlyInDesktop : false
                         onToggled: {
                             if (Config.ready && Config.options.dock) {
@@ -100,25 +136,28 @@ ColumnLayout {
             // ── Auto Hide Mode ──────────────
             SegmentedWrapper {
                 Layout.fillWidth: true
-                implicitHeight: autoHideRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, autoHideRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
                 RowLayout {
                     id: autoHideRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "visibility_off"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Auto Hide"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Auto Hide"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     RowLayout {
                         spacing: 2 * Appearance.effectiveScale
                         Repeater {
                             model: {
                                 const onlyDesktop = Config.ready && Config.options.dock && Config.options.dock.showOnlyInDesktop;
-                                if (onlyDesktop) return [{ val: -1, label: "Off" }, { val: 1,  label: "Always" }];
-                                return [{ val: -1, label: "Off" }, { val: 0,  label: "Adaptive" }, { val: 1,  label: "Always" }];
+                                if (onlyDesktop) return [{ val: -1, label: I18nService.tr("Off") }, { val: 1,  label: I18nService.tr("Always") }];
+                                return [{ val: -1, label: I18nService.tr("Off") }, { val: 0,  label: I18nService.tr("Adaptive") }, { val: 1,  label: I18nService.tr("Always") }];
                             }
                             delegate: SegmentedButton {
                                 required property var modelData
@@ -141,22 +180,25 @@ ColumnLayout {
             // ── Background Style ──────────────
             SegmentedWrapper {
                 Layout.fillWidth: true
-                implicitHeight: bgStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, bgStyleRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
                 RowLayout {
                     id: bgStyleRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "layers"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Background"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Background"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     RowLayout {
                         spacing: 2 * Appearance.effectiveScale
                         Repeater {
-                            model: [{ val: 0, label: "None" }, { val: 1, label: "Floating" }, { val: 2, label: "Attached" }]
+                            model: [{ val: 0, label: I18nService.tr("None") }, { val: 1, label: I18nService.tr("Floating") }, { val: 2, label: I18nService.tr("Attached") }]
                             delegate: SegmentedButton {
                                 required property var modelData
                                 buttonText: modelData.label
@@ -169,21 +211,87 @@ ColumnLayout {
                 }
             }
 
+            // ── Attached Rounded Corner (only when Attached + enabled) ──────────────
+            SegmentedWrapper {
+                id: attachedCornerCard
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, attachedCornerRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                visible: Config.ready && Config.options.dock && Config.options.dock.enable && Config.options.dock.backgroundStyle === 2
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: attachedCornerCard.rTopLeft
+                    topRightRadius: attachedCornerCard.rTopRight
+                    bottomLeftRadius: attachedCornerCard.rBottomLeft
+                    bottomRightRadius: attachedCornerCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.dock) {
+                        const cur = Config.options.dock.attachedRoundCorner !== undefined ? Config.options.dock.attachedRoundCorner : ((Config.options.dock.attachedCornerRadius ?? 18) > 0);
+                        Config.options.dock.attachedRoundCorner = !cur;
+                    }
+                }
+
+                RowLayout {
+                    id: attachedCornerRow
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Rounded Corner"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    AndroidToggle {
+                        checked: {
+                            if (!Config.ready || !Config.options.dock) return true;
+                            if (Config.options.dock.attachedRoundCorner !== undefined) return Config.options.dock.attachedRoundCorner;
+                            return (Config.options.dock.attachedCornerRadius ?? 18) > 0;
+                        }
+                        onToggled: if (Config.ready && Config.options.dock) {
+                            const cur = Config.options.dock.attachedRoundCorner !== undefined ? Config.options.dock.attachedRoundCorner : ((Config.options.dock.attachedCornerRadius ?? 18) > 0);
+                            Config.options.dock.attachedRoundCorner = !cur;
+                        }
+                    }
+                }
+            }
+
             // ── Themed Icons ──────────────
             SegmentedWrapper {
+                id: monoCard
                 Layout.fillWidth: true
-                implicitHeight: monoRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, monoRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: monoCard.rTopLeft
+                    topRightRadius: monoCard.rTopRight
+                    bottomLeftRadius: monoCard.rBottomLeft
+                    bottomRightRadius: monoCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.dock)
+                        Config.options.dock.monochromeIcons = !Config.options.dock.monochromeIcons
+                }
+
                 RowLayout {
                     id: monoRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "palette"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Themed Icons"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Themed Icons"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
                         checked: Config.ready && Config.options.dock ? Config.options.dock.monochromeIcons : false
                         onToggled: if (Config.ready && Config.options.dock)
@@ -195,212 +303,100 @@ ColumnLayout {
             // ── Dock Scale ──────────────
             SegmentedWrapper {
                 Layout.fillWidth: true
-                implicitHeight: scaleRow.implicitHeight + (32 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, scaleRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
                 RowLayout {
                     id: scaleRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 20 * Appearance.effectiveScale
-
-                    RowLayout {
-                        spacing: 16 * Appearance.effectiveScale
-                        Layout.preferredWidth: 70 * Appearance.effectiveScale
-                        MaterialSymbol { text: "open_in_full"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                        StyledText { text: "Scale"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight }
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
                     }
+                    spacing: 16 * Appearance.effectiveScale
 
-                    StyledSlider {
-                        Layout.fillWidth: true; from: 0.5; to: 1.5; stepSize: 0.05
+                    MaterialSymbol { text: "open_in_full"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Scale"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight }
+
+                    StyledStepper {
+                        Layout.alignment: Qt.AlignVCenter
+                        from: 0.5; to: 1.5; stepSize: 0.05
+                        displayFactor: 100
+                        decimals: 0
+                        suffix: "%"
                         value: Config.ready && Config.options.dock ? Config.options.dock.scale : 1.0
-                        onMoved: if (Config.ready && Config.options.dock) Config.options.dock.scale = value
-                    }
-                    
-                    StyledText {
-                        text: Math.round((Config.ready && Config.options.dock ? Config.options.dock.scale : 1.0) * 100).toString() + "%"
-                        color: Appearance.colors.colOnLayer1; Layout.preferredWidth: 50 * Appearance.effectiveScale; horizontalAlignment: Text.AlignRight
+                        onValueChanged: if (Config.ready && Config.options.dock) Config.options.dock.scale = value
                     }
                 }
             }
 
-            // ── Background Opacity ──────────────
+            // ── Window Preview Threshold ──────────────
             SegmentedWrapper {
+                id: previewCard
                 Layout.fillWidth: true
-                implicitHeight: bgOpacityRow.implicitHeight + (32 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, previewRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
                 RowLayout {
-                    id: bgOpacityRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 20 * Appearance.effectiveScale
-
-                    RowLayout {
-                        spacing: 16 * Appearance.effectiveScale
-                        Layout.preferredWidth: 140 * Appearance.effectiveScale
-                        MaterialSymbol { text: "opacity"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                        StyledText { text: "Background Opacity"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight }
+                    id: previewRow
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
                     }
-
-                    StyledSlider {
-                        Layout.fillWidth: true; from: 0.0; to: 1.0; stepSize: 0.05
-                        value: Config.ready && Config.options.dock ? (Config.options.dock.bgOpacity ?? 1.0) : 1.0
-                        onMoved: if (Config.ready && Config.options.dock) Config.options.dock.bgOpacity = value
-                    }
-                    
-                    StyledText {
-                        text: Math.round((Config.ready && Config.options.dock ? (Config.options.dock.bgOpacity ?? 1.0) : 1.0) * 100).toString() + "%"
-                        color: Appearance.colors.colOnLayer1; Layout.preferredWidth: 50 * Appearance.effectiveScale; horizontalAlignment: Text.AlignRight
-                    }
-                }
-            }
-
-            // ── Corner Radius ──────────────
-            SegmentedWrapper {
-                Layout.fillWidth: true
-                implicitHeight: cornerRadiusRow.implicitHeight + (32 * Appearance.effectiveScale)
-                orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
-                opacity: enabled ? 1 : 0.5
-                RowLayout {
-                    id: cornerRadiusRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 20 * Appearance.effectiveScale
-
-                    RowLayout {
-                        spacing: 16 * Appearance.effectiveScale
-                        Layout.preferredWidth: 140 * Appearance.effectiveScale
-                        MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                        StyledText { text: "Corner Radius"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight }
-                    }
-
-                    StyledSlider {
-                        Layout.fillWidth: true; from: 0; to: 32; stepSize: 1
-                        value: Config.ready && Config.options.dock && (Config.options.dock.cornerRadius ?? -1) >= 0 ? Config.options.dock.cornerRadius : (Appearance.rounding.normal + 6)
-                        onMoved: if (Config.ready && Config.options.dock) Config.options.dock.cornerRadius = Math.round(value)
-                    }
-                    
-                    StyledText {
-                        text: (Config.ready && Config.options.dock && (Config.options.dock.cornerRadius ?? -1) >= 0 ? Math.round(Config.options.dock.cornerRadius) : Math.round(Appearance.rounding.normal + 6)).toString() + "px"
-                        color: Appearance.colors.colOnLayer1; Layout.preferredWidth: 50 * Appearance.effectiveScale; horizontalAlignment: Text.AlignRight
-                    }
-                }
-            }
-
-            // ── Show Shadow ──────────────
-            SegmentedWrapper {
-                Layout.fillWidth: true
-                implicitHeight: shadowRow.implicitHeight + (36 * Appearance.effectiveScale)
-                orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
-                opacity: enabled ? 1 : 0.5
-                RowLayout {
-                    id: shadowRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
                     spacing: 16 * Appearance.effectiveScale
-                    MaterialSymbol { text: "drop_shadow"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show Shadow"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                    AndroidToggle {
-                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showShadow ?? false) : false
-                        onToggled: if (Config.ready && Config.options.dock)
-                            Config.options.dock.showShadow = !Config.options.dock.showShadow
-                    }
-                }
-            }
 
-            // ── Show Pin Button ──────────────
-            SegmentedWrapper {
-                Layout.fillWidth: true
-                implicitHeight: pinBtnRow.implicitHeight + (36 * Appearance.effectiveScale)
-                orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
-                opacity: enabled ? 1 : 0.5
-                RowLayout {
-                    id: pinBtnRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 16 * Appearance.effectiveScale
-                    MaterialSymbol { text: "keep"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show Pin Button"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                    AndroidToggle {
-                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showPinButton ?? true) : true
-                        onToggled: if (Config.ready && Config.options.dock)
-                            Config.options.dock.showPinButton = !Config.options.dock.showPinButton
-                    }
-                }
-            }
+                    MaterialSymbol { text: "preview"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Preview List From"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; elide: Text.ElideRight }
 
-            // ── Pin Dock on Startup ──────────────
-            SegmentedWrapper {
-                Layout.fillWidth: true
-                implicitHeight: pinStartupRow.implicitHeight + (36 * Appearance.effectiveScale)
-                orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
-                opacity: enabled ? 1 : 0.5
-                RowLayout {
-                    id: pinStartupRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 16 * Appearance.effectiveScale
-                    MaterialSymbol { text: "push_pin"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Pin Dock on Startup"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                    AndroidToggle {
-                        checked: Config.ready && Config.options.dock ? (Config.options.dock.pinnedOnStartup ?? false) : false
-                        onToggled: if (Config.ready && Config.options.dock)
-                            Config.options.dock.pinnedOnStartup = !Config.options.dock.pinnedOnStartup
-                    }
-                }
-            }
-
-            // ── Show Media Card ──────────────
-            SegmentedWrapper {
-                Layout.fillWidth: true
-                implicitHeight: mediaCardRow.implicitHeight + (36 * Appearance.effectiveScale)
-                orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
-                color: Appearance.m3colors.m3surfaceContainerHigh
-                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
-                opacity: enabled ? 1 : 0.5
-                RowLayout {
-                    id: mediaCardRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                    spacing: 16 * Appearance.effectiveScale
-                    MaterialSymbol { text: "music_note"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show Media Card"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                    AndroidToggle {
-                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showMedia ?? true) : true
-                        onToggled: if (Config.ready && Config.options.dock)
-                            Config.options.dock.showMedia = !Config.options.dock.showMedia
+                    StyledStepper {
+                        Layout.alignment: Qt.AlignVCenter
+                        from: 2; to: 6; stepSize: 1
+                        displayFactor: 1
+                        decimals: 0
+                        value: Config.ready && Config.options.dock ? (Config.options.dock.previewThreshold ?? 3) : 3
+                        onValueChanged: if (Config.ready && Config.options.dock) Config.options.dock.previewThreshold = value
                     }
                 }
             }
 
             // ── Show App Launcher ──────────────
             SegmentedWrapper {
+                id: launcherCard
                 Layout.fillWidth: true
-                implicitHeight: launcherRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, launcherRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: launcherCard.rTopLeft
+                    topRightRadius: launcherCard.rTopRight
+                    bottomLeftRadius: launcherCard.rBottomLeft
+                    bottomRightRadius: launcherCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.dock)
+                        Config.options.dock.showLauncher = !Config.options.dock.showLauncher
+                }
+
                 RowLayout {
                     id: launcherRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
-                    MaterialSymbol { text: "apps"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show App Launcher"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    MaterialSymbol { text: "widgets"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Show App Launcher"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
                         checked: Config.ready && Config.options.dock ? (Config.options.dock.showLauncher ?? true) : true
                         onToggled: if (Config.ready && Config.options.dock)
@@ -411,23 +407,172 @@ ColumnLayout {
 
             // ── Show Overview Button ──────────────
             SegmentedWrapper {
+                id: overviewCard
                 Layout.fillWidth: true
-                implicitHeight: overviewRow.implicitHeight + (36 * Appearance.effectiveScale)
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, overviewRow.implicitHeight)
                 orientation: Qt.Vertical
-                maxRadius: 20 * Appearance.effectiveScale
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 enabled: Config.ready && Config.options.dock && Config.options.dock.enable
                 opacity: enabled ? 1 : 0.5
+
+                RippleButton {
+                    anchors.fill: parent
+                    colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                    colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                    buttonRadius: 0
+                    topLeftRadius: overviewCard.rTopLeft
+                    topRightRadius: overviewCard.rTopRight
+                    bottomLeftRadius: overviewCard.rBottomLeft
+                    bottomRightRadius: overviewCard.rBottomRight
+                    onClicked: if (Config.ready && Config.options.dock)
+                        Config.options.dock.showOverview = !Config.options.dock.showOverview
+                }
+
                 RowLayout {
                     id: overviewRow
-                    anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                    anchors.fill: parent
+                    anchors {
+                        leftMargin: 16 * Appearance.effectiveScale
+                        rightMargin: 16 * Appearance.effectiveScale
+                    }
                     spacing: 16 * Appearance.effectiveScale
                     MaterialSymbol { text: "grid_view"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                    StyledText { text: "Show Overview Button"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Show Overview Button"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                     AndroidToggle {
                         checked: Config.ready && Config.options.dock ? (Config.options.dock.showOverview ?? true) : true
                         onToggled: if (Config.ready && Config.options.dock)
                             Config.options.dock.showOverview = !Config.options.dock.showOverview
+                    }
+                }
+            }
+
+            // ── Fork Dock Customizations ──
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockOpacityRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockOpacityRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "opacity"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Background Opacity"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledSlider {
+                        Layout.preferredWidth: 160 * Appearance.effectiveScale
+                        from: 0.0; to: 1.0; stepSize: 0.05
+                        value: Config.ready && Config.options.dock ? (Config.options.dock.bgOpacity ?? 1.0) : 1.0
+                        onMoved: if (Config.ready && Config.options.dock) Config.options.dock.bgOpacity = value
+                    }
+                }
+            }
+
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockRadiusRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockRadiusRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Corner Radius"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    StyledSlider {
+                        Layout.preferredWidth: 160 * Appearance.effectiveScale
+                        from: -1; to: 48; stepSize: 1
+                        value: Config.ready && Config.options.dock ? (Config.options.dock.cornerRadius ?? -1) : -1
+                        onMoved: if (Config.ready && Config.options.dock) Config.options.dock.cornerRadius = Math.round(value)
+                    }
+                }
+            }
+
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockShadowRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockShadowRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "shadow"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Show Shadow"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    AndroidToggle {
+                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showShadow ?? false) : false
+                        onToggled: if (Config.ready && Config.options.dock) Config.options.dock.showShadow = !Config.options.dock.showShadow
+                    }
+                }
+            }
+
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockPinBtnRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockPinBtnRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "push_pin"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Show Pin Button"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    AndroidToggle {
+                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showPinButton ?? true) : true
+                        onToggled: if (Config.ready && Config.options.dock) Config.options.dock.showPinButton = !Config.options.dock.showPinButton
+                    }
+                }
+            }
+
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockPinnedRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockPinnedRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "keep"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Pin Dock on Startup"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    AndroidToggle {
+                        checked: Config.ready && Config.options.dock ? (Config.options.dock.pinnedOnStartup ?? false) : false
+                        onToggled: if (Config.ready && Config.options.dock) Config.options.dock.pinnedOnStartup = !Config.options.dock.pinnedOnStartup
+                    }
+                }
+            }
+
+            SegmentedWrapper {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(64 * Appearance.effectiveScale, dockMediaRow.implicitHeight)
+                orientation: Qt.Vertical
+                color: Appearance.m3colors.m3surfaceContainerHigh
+                enabled: Config.ready && Config.options.dock && Config.options.dock.enable
+                opacity: enabled ? 1 : 0.5
+                RowLayout {
+                    id: dockMediaRow
+                    anchors.fill: parent
+                    anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                    spacing: 16 * Appearance.effectiveScale
+                    MaterialSymbol { text: "music_note"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                    StyledText { text: I18nService.tr("Show Media Card"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    AndroidToggle {
+                        checked: Config.ready && Config.options.dock ? (Config.options.dock.showMedia ?? true) : true
+                        onToggled: if (Config.ready && Config.options.dock) Config.options.dock.showMedia = !Config.options.dock.showMedia
                     }
                 }
             }

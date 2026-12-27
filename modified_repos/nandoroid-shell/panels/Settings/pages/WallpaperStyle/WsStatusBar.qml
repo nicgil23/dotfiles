@@ -1,4 +1,5 @@
 import "../../../../core"
+import "../../../../core/functions" as Functions
 import "../../../../services"
 import "../../../../widgets"
 import "."
@@ -17,6 +18,14 @@ ColumnLayout {
     // ── Global Module Pool & Layout Manager (on root for guaranteed scope) ────────────
     property bool leftMenuOpened: false
     property bool rightMenuOpened: false
+    property string draggedModuleId: ""
+    property string draggedSide: ""
+    property string dropSide: ""
+    property int dropIndex: -1
+    property var lastDragScene: Qt.point(0, 0)
+    readonly property bool leftDropActive: draggedModuleId !== "" && dropSide === "left" && dropIndex >= 0
+    readonly property bool rightDropActive: draggedModuleId !== "" && dropSide === "right" && dropIndex >= 0
+    property alias dragOverlay: dragOverlayItem
     readonly property bool isCenteredMode: Config.ready && Config.options.statusBar && (Config.options.statusBar.layoutStyle === "centered") && ((Config.options.statusBar.moduleStyle ?? "base") !== "m3")
     readonly property int maxClusterPoints: isCenteredMode ? 4 : 5
     readonly property int poolMaxModules: 5
@@ -67,16 +76,19 @@ ColumnLayout {
         return { isConflict: isConflict, isOverflow: isOverflow, labelSuffix: label, tooltipText: tooltip };
     }
 
+    readonly property bool isPcIslandActive: Config.ready && Config.options.statusBar && Config.options.statusBar.centerModule === "pcIsland"
+
     property var allModules: [
-        { id: "distroIcon", name: "Distro Icon", icon: "computer" },
-        { id: "windowLayout", name: "Window Layout", icon: "dashboard" },
-        { id: "activeWindow", name: "Active Window", icon: "subtitles" },
-        { id: "systemMonitor", name: "System Monitor", icon: "memory" },
-        { id: "clock", name: "Clock", icon: "schedule" },
-        { id: "networkSpeed", name: "Network Speed", icon: "network_check" },
-        { id: "sysTray", name: "System Tray", icon: "inbox" },
-        { id: "statusIconsGroup", name: "Status Icons (WiFi/Volume)", icon: "info" },
-        { id: "battery", name: "Battery", icon: "battery_full" }
+        { id: "distroIcon", name: I18nService.tr("Distro Icon"), icon: "computer" },
+        { id: "activeWindow", name: I18nService.tr("Active Window"), icon: "subtitles" },
+        { id: "systemMonitor", name: I18nService.tr("System Monitor"), icon: "memory" },
+        { id: "clock", name: I18nService.tr("Clock"), icon: "schedule" },
+        { id: "networkSpeed", name: I18nService.tr("Network Speed"), icon: "network_check" },
+        { id: "sysTray", name: I18nService.tr("System Tray"), icon: "inbox" },
+        { id: "statusIconsGroup", name: I18nService.tr("Status Icons (WiFi/Volume)"), icon: "info" },
+        { id: "battery", name: I18nService.tr("Battery"), icon: "battery_full" },
+        { id: "workspaceIndicator", name: I18nService.tr("Workspace Indicator"), icon: "view_module" },
+        { id: "windowLayout", name: I18nService.tr("Window Layout"), icon: "dashboard" }
     ]
 
     function getLeftModules() {
@@ -104,7 +116,7 @@ ColumnLayout {
     }
 
     function getAvailableForCluster() {
-        return allModules.filter(m => !isUsed(m.id));
+        return allModules.filter(m => !isUsed(m.id) && (m.id !== "workspaceIndicator" || isPcIslandActive));
     }
 
     function addToLeftCluster(moduleId) {
@@ -157,6 +169,274 @@ ColumnLayout {
     function toggleLeftMenu() { leftMenuOpened = !leftMenuOpened; }
     function toggleRightMenu() { rightMenuOpened = !rightMenuOpened; }
 
+    function getClusterModules(side) {
+        return side === "left" ? getLeftModules() : getRightModules();
+    }
+
+    function moveModule(moduleId, side, direction) {
+        var list = getClusterModules(side);
+        var idx = list.indexOf(moduleId);
+        var target = idx + direction;
+        if (target < 0 || target >= list.length) return;
+        var temp = list[idx];
+        list[idx] = list[target];
+        list[target] = temp;
+        if (side === "left") Config.options.statusBar.leftModules = list;
+        else Config.options.statusBar.rightModules = list;
+    }
+
+    function removeModule(moduleId, side) {
+        var list = getClusterModules(side).filter(function(m) { return m !== moduleId; });
+        if (side === "left") Config.options.statusBar.leftModules = list;
+        else Config.options.statusBar.rightModules = list;
+    }
+
+    // end4-style: drop target found by nearest pill center (2D-safe), no layout shift
+    function getDropIndex(side, modId, scenePos) {
+        var repeater = side === "left" ? leftRepeater : rightRepeater
+        var count = repeater.count
+        if (count === 0) return 0
+        var bestIdx = -1
+        var bestDist = Infinity
+        for (var i = 0; i < count; i++) {
+            var child = repeater.itemAt(i)
+            if (!child || child.modId === modId) continue
+            var c = child.mapToItem(null, child.width / 2, child.height / 2)
+            var d = Math.hypot(scenePos.x - c.x, scenePos.y - c.y)
+            if (d < bestDist) { bestDist = d; bestIdx = i }
+        }
+        if (bestIdx < 0) return count
+        var bestChild = repeater.itemAt(bestIdx)
+        var bc = bestChild.mapToItem(null, bestChild.width / 2, bestChild.height / 2)
+        return scenePos.x < bc.x ? bestIdx : bestIdx + 1
+    }
+
+    function containsPoint(item, scenePos) {
+        var tl = item.mapToItem(null, 0, 0)
+        return scenePos.x >= tl.x && scenePos.x <= tl.x + item.width &&
+               scenePos.y >= tl.y && scenePos.y <= tl.y + item.height
+    }
+
+    function sideUnderPoint(scenePos) {
+        if (containsPoint(leftClusterArea, scenePos)) return "left"
+        if (containsPoint(rightClusterArea, scenePos)) return "right"
+        return ""
+    }
+
+    function updateDropTargetFromScene(modId, scenePos) {
+        var side = sideUnderPoint(scenePos)
+        if (side === "") {
+            if (dropSide !== "") { dropSide = ""; dropIndex = -1 }
+            return
+        }
+        var idx = getDropIndex(side, modId, scenePos)
+        dropIndex = idx
+        dropSide = side
+    }
+
+    function indicatorPos(side, index) {
+        var repeater = side === "left" ? leftRepeater : rightRepeater
+        var count = repeater.count
+        var before = true
+        var ref = null
+        if (count > 0) {
+            if (index < count) {
+                ref = repeater.itemAt(index)
+            } else {
+                ref = repeater.itemAt(count - 1)
+                before = false
+            }
+        }
+        if (!ref) return Qt.point(0, 0)
+        var x = before ? ref.x - 4 : ref.x + ref.width + 4
+        return Qt.point(x, ref.y + ref.height / 2)
+    }
+
+    function commitDrop(moduleId, sourceSide, targetSide, dropIndexArg) {
+        if (!moduleId || targetSide === "") return;
+        var newSource = getClusterModules(sourceSide).filter(function(m) { return m !== moduleId; });
+        var targetList = targetSide === sourceSide
+            ? newSource
+            : getClusterModules(targetSide).filter(function(m) { return m !== moduleId; });
+        var idx = dropIndexArg;
+        if (targetSide === sourceSide) {
+            var origIdx = getClusterModules(sourceSide).indexOf(moduleId);
+            if (idx > origIdx) idx -= 1;
+        }
+        if (idx < 0) idx = 0;
+        if (idx > targetList.length) idx = targetList.length;
+        targetList.splice(idx, 0, moduleId);
+
+        if (sourceSide === "left") Config.options.statusBar.leftModules = newSource;
+        else Config.options.statusBar.rightModules = newSource;
+        if (targetSide === "left") Config.options.statusBar.leftModules = targetList;
+        else Config.options.statusBar.rightModules = targetList;
+
+        if (moduleId === "clock") Config.options.statusBar.centerModule = "none";
+    }
+
+    // ── Drag & Drop Overlay (zero-size, top-most, doesn't affect layout) ──
+    Item {
+        id: dragOverlayItem
+        z: 9999
+        width: 0
+        height: 0
+    }
+
+    // ── Draggable module pill (shared by left & right clusters) ──
+    Component {
+        id: modulePill
+
+        Item {
+            id: pillRoot
+
+            required property var modelData
+            required property int index
+
+            readonly property string modId: modelData.id
+            readonly property string side: modelData.side
+            readonly property var status: rootColumn.getModuleStatus(rootColumn.getClusterModules(side), index)
+            readonly property bool hasWarning: status.isConflict || status.isOverflow
+
+            property bool dragging: false
+            property var pressPos: Qt.point(0, 0)
+            property int dragThreshold: 5
+            property Item originalParent: null
+
+            readonly property real pillWidth: modRow.implicitWidth + (24 * Appearance.effectiveScale)
+
+            implicitWidth: pillWidth
+            height: 32 * Appearance.effectiveScale
+            implicitHeight: height
+
+            Rectangle {
+                id: pillRect
+
+                width: pillRoot.pillWidth
+                height: pillRoot.height
+                implicitWidth: pillRoot.pillWidth
+                implicitHeight: 32 * Appearance.effectiveScale
+                radius: 8 * Appearance.effectiveScale
+                color: pillRoot.hasWarning ? Appearance.m3colors.m3errorContainer : Appearance.m3colors.m3secondaryContainer
+                scale: pillRoot.dragging ? 1.02 : 1
+                opacity: pillRoot.dragging ? 0.9 : 1
+
+                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                MouseArea {
+                    id: pillDragArea
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: pillRoot.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    drag.target: pillRoot.dragging ? pillRect : null
+                    drag.threshold: 0
+                    onPressed: (mouse) => {
+                        pillRoot.pressPos = Qt.point(mouse.x, mouse.y)
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (!pillRoot.dragging && pressed) {
+                            const dx = mouse.x - pillRoot.pressPos.x
+                            const dy = mouse.y - pillRoot.pressPos.y
+                            if (Math.sqrt(dx * dx + dy * dy) > pillRoot.dragThreshold) {
+                                pillRoot.originalParent = pillRect.parent
+                                const globalPos = pillRect.mapToItem(rootColumn.dragOverlay, 0, 0)
+                                pillRect.parent = rootColumn.dragOverlay
+                                pillRect.x = globalPos.x
+                                pillRect.y = globalPos.y
+                                pillRoot.dragging = true
+                                rootColumn.draggedModuleId = pillRoot.modId
+                                rootColumn.draggedSide = pillRoot.side
+                                rootColumn.dropSide = ""
+                                rootColumn.dropIndex = -1
+                            }
+                        }
+                        if (pillRoot.dragging) {
+                            rootColumn.lastDragScene = pillRect.mapToItem(null, mouse.x, mouse.y)
+                            rootColumn.updateDropTargetFromScene(pillRoot.modId, rootColumn.lastDragScene)
+                        }
+                    }
+                    onReleased: {
+                        if (pillRoot.dragging) {
+                            rootColumn.updateDropTargetFromScene(pillRoot.modId, rootColumn.lastDragScene)
+                            const commitId = pillRoot.modId
+                            const commitSide = pillRoot.side
+                            const targetSide = rootColumn.dropSide
+                            const targetIndex = rootColumn.dropIndex
+                            pillRoot.dragging = false
+                            rootColumn.draggedModuleId = ""
+                            rootColumn.draggedSide = ""
+                            rootColumn.dropSide = ""
+                            rootColumn.dropIndex = -1
+                            if (pillRect) {
+                                pillRect.parent = pillRoot.originalParent
+                                pillRect.x = 0
+                                pillRect.y = 0
+                            }
+                            rootColumn.commitDrop(commitId, commitSide, targetSide, targetIndex)
+                        } else {
+                            rootColumn.draggedModuleId = ""
+                            rootColumn.draggedSide = ""
+                            rootColumn.dropSide = ""
+                            rootColumn.dropIndex = -1
+                        }
+                    }
+                    onCanceled: {
+                        pillRoot.dragging = false
+                        rootColumn.draggedModuleId = ""
+                        rootColumn.draggedSide = ""
+                        rootColumn.dropSide = ""
+                        rootColumn.dropIndex = -1
+                        if (pillRect) {
+                            pillRect.parent = pillRoot.originalParent
+                            pillRect.x = 0
+                            pillRect.y = 0
+                        }
+                    }
+                }
+
+                StyledToolTip {
+                    text: pillRoot.status.tooltipText
+                    alternativeVisibleCondition: pillRoot.hasWarning && pillDragArea.containsMouse
+                }
+
+                RowLayout {
+                    id: modRow
+
+                    anchors.centerIn: parent
+                    spacing: 8 * Appearance.effectiveScale
+
+                    MaterialSymbol {
+                        visible: pillRoot.hasWarning
+                        text: "warning"
+                        iconSize: 14 * Appearance.effectiveScale
+                        color: pillRoot.hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
+                    }
+
+                    StyledText {
+                        text: rootColumn.getModuleName(pillRoot.modId) + pillRoot.status.labelSuffix
+                        color: pillRoot.hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
+                        font.pixelSize: Appearance.font.pixelSize.smaller
+                        font.weight: Font.Medium
+                    }
+
+                    // Remove
+                    MaterialSymbol {
+                        text: "close"
+                        iconSize: 14 * Appearance.effectiveScale
+                        color: pillRoot.hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: rootColumn.removeModule(pillRoot.modId, pillRoot.side)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     SearchHandler { 
         searchString: "Status Bar"
         aliases: ["Bar", "Top Bar", "Panel", "Statusbar", "Distro Icon", "Notification Counter", "Notification Position"]
@@ -167,36 +447,44 @@ ColumnLayout {
     ColumnLayout {
         id: mainSectionCol
         Layout.fillWidth: true
-        Layout.topMargin: 12 * Appearance.effectiveScale
-        spacing: 16 * Appearance.effectiveScale
+        spacing: 4 * Appearance.effectiveScale
     
                 readonly property bool isM3Style: Config.ready && Config.options.statusBar && (Config.options.statusBar.moduleStyle === "m3")
 
     
-                // Computed: background is ALWAYS active (style == 1)
-                readonly property bool sbAlwaysSolid: Config.ready && Config.options.statusBar
+                readonly property bool sbFullBg: Config.ready && Config.options.statusBar
                     ? (Config.options.statusBar.backgroundStyle ?? 0) === 1
                     : false
-                // Computed: any background style is selected (style > 0)
-                readonly property bool sbAnyBgStyle: Config.ready && Config.options.statusBar
-                    ? (Config.options.statusBar.backgroundStyle ?? 0) > 0
+                readonly property bool sbSolidBg: Config.ready && Config.options.statusBar
+                    ? ((Config.options.statusBar.backgroundStyle ?? 0) === 1 || (Config.options.statusBar.backgroundStyle ?? 0) === 2)
                     : false
-                // Gradient is active: only when bg is not ALWAYS solid + useGradient = true
-                readonly property bool sbGradientActive: !sbAlwaysSolid
+                readonly property bool sbAdaptiveBg: Config.ready && Config.options.statusBar
+                    ? (Config.options.statusBar.backgroundStyle ?? 0) === 3
+                    : false
+                readonly property bool sbIsCentered: Config.ready && Config.options.statusBar
+                    ? ((Config.options.statusBar.layoutStyle ?? "standard") === "centered")
+                    : false
+                readonly property bool sbIslandStyleVisible: Config.ready && Config.options.statusBar
+                    ? ((Config.options.statusBar.moduleStyle ?? "base") === "m3"
+                        ? ((Config.options.statusBar.centerModule ?? "clock") !== "clock")
+                        : !(((Config.options.statusBar.backgroundStyle ?? 0) === 2) && ((Config.options.statusBar.centerModule ?? "clock") === "clock")))
+                    : true
+                readonly property bool sbGradientActive: !sbFullBg
                     && (Config.ready && Config.options.statusBar ? Config.options.statusBar.useGradient : true)
     
                 // Section Header
                 RowLayout {
                     spacing: 12 * Appearance.effectiveScale
-                    Layout.bottomMargin: 4 * Appearance.effectiveScale
+                    Layout.bottomMargin: 8 * Appearance.effectiveScale
                     MaterialSymbol {
                         text: "view_compact"
                         iconSize: 24 * Appearance.effectiveScale
                         color: Appearance.colors.colPrimary
                     }
                     StyledText {
-                        text: "Status Bar"
+                        text: I18nService.tr("Status Bar")
                         font.pixelSize: Appearance.font.pixelSize.large
+                        font.family: Appearance.font.family.title
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
                         Layout.fillWidth: true
@@ -211,28 +499,28 @@ ColumnLayout {
                     Row {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 52 * Appearance.effectiveScale
-                        spacing: 4 * Appearance.effectiveScale
+                        spacing: 2 * Appearance.effectiveScale
                         
                         SegmentedButton {
-                            width: (parent.width - (4 * Appearance.effectiveScale)) / 2
+                            width: (parent.width - (2 * Appearance.effectiveScale)) / 2
                             height: parent.height
                             isHighlighted: Config.ready && Config.options.statusBar && Config.options.statusBar.moduleStyle !== "m3"
-                            buttonText: "Base Style"
+                            buttonText: I18nService.tr("Base Style")
                             onClicked: if (Config.ready && Config.options.statusBar) Config.options.statusBar.moduleStyle = "base"
                         }
         
                         SegmentedButton {
-                            width: (parent.width - (4 * Appearance.effectiveScale)) / 2
+                            width: (parent.width - (2 * Appearance.effectiveScale)) / 2
                             height: parent.height
                             isHighlighted: Config.ready && Config.options.statusBar && Config.options.statusBar.moduleStyle === "m3"
-                            buttonText: "M3 Style"
+                            buttonText: I18nService.tr("M3 Style")
                             onClicked: if (Config.ready && Config.options.statusBar) Config.options.statusBar.moduleStyle = "m3"
                         }
                     }
 
                     // ── Layout & Appearance ─────────────────────────────
                     StyledText {
-                        text: "Layout & Appearance"
+                        text: I18nService.tr("Layout & Appearance")
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
@@ -241,21 +529,39 @@ ColumnLayout {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4 * Appearance.effectiveScale
+                        spacing: 2 * Appearance.effectiveScale
 
                     // ── Auto Hide ──────────────────────────────────────────────
                     SegmentedWrapper {
+                        id: autoHideCard
                         Layout.fillWidth: true
-                        implicitHeight: autoHideRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, autoHideRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
+
+                        RippleButton {
+                            anchors.fill: parent
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                            buttonRadius: 0
+                            topLeftRadius: autoHideCard.rTopLeft
+                            topRightRadius: autoHideCard.rTopRight
+                            bottomLeftRadius: autoHideCard.rBottomLeft
+                            bottomRightRadius: autoHideCard.rBottomRight
+                            onClicked: if (Config.ready && Config.options.statusBar)
+                                Config.options.statusBar.autoHide = !Config.options.statusBar.autoHide
+                        }
+
                         RowLayout {
                             id: autoHideRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "visibility_off"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Auto hide"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Auto hide"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
                                 checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.autoHide ?? false) : false
                                 onToggled: if (Config.ready && Config.options.statusBar)
@@ -268,38 +574,40 @@ ColumnLayout {
                     SegmentedWrapper {
                         visible: !sbSettingsCol.parent.isM3Style
                         Layout.fillWidth: true
-                        implicitHeight: statusBarTextRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, statusBarTextRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
-                        opacity: parent.parent.sbAlwaysSolid ? 0.4 : 1.0
+                        opacity: parent.parent.sbSolidBg ? 0.4 : 1.0
                         Behavior on opacity { NumberAnimation { duration: 200 } }
                         RowLayout {
                             id: statusBarTextRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "palette"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Text color"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Text color"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "adaptive", label: "Adaptive" },
-                                        { id: "light",    label: "Light" },
-                                        { id: "dark",     label: "Dark" }
+                                        { id: "adaptive", label: I18nService.tr("Adaptive") },
+                                        { id: "light",    label: I18nService.tr("Light") },
+                                        { id: "dark",     label: I18nService.tr("Dark") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
                                         buttonText: modelData.label
-                                        enabled: !sbSettingsCol.parent.sbAlwaysSolid
+                                        enabled: !sbSettingsCol.parent.sbSolidBg
                                         isHighlighted: Config.ready && Config.options.statusBar
                                             ? Config.options.statusBar.textColorMode === modelData.id
                                             : modelData.id === "adaptive"
                                         colActive: Appearance.m3colors.m3primary
                                         colActiveText: Appearance.m3colors.m3onPrimary
                                         colInactive: Appearance.m3colors.m3surfaceContainerLow
-                                        onClicked: if (Config.ready && Config.options.statusBar && !sbSettingsCol.parent.sbAlwaysSolid)
+                                        onClicked: if (Config.ready && Config.options.statusBar && !sbSettingsCol.parent.sbSolidBg)
                                             Config.options.statusBar.textColorMode = modelData.id
                                     }
                                 }
@@ -307,53 +615,80 @@ ColumnLayout {
                         }
                     }
     
-                    // ── Use Gradient (disabled ONLY when background is ALWAYS active) ──────────────
                     SegmentedWrapper {
+                        id: sbGradientCard
                         visible: !sbSettingsCol.parent.isM3Style
                         Layout.fillWidth: true
-                        implicitHeight: statusBarGradientRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, statusBarGradientRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
-                        opacity: sbSettingsCol.parent.sbAlwaysSolid ? 0.4 : 1.0
+                        opacity: sbSettingsCol.parent.sbSolidBg ? 0.4 : 1.0
                         Behavior on opacity { NumberAnimation { duration: 200 } }
+
+                        RippleButton {
+                            anchors.fill: parent
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                            buttonRadius: 0
+                            topLeftRadius: sbGradientCard.rTopLeft
+                            topRightRadius: sbGradientCard.rTopRight
+                            bottomLeftRadius: sbGradientCard.rBottomLeft
+                            bottomRightRadius: sbGradientCard.rBottomRight
+                            enabled: !sbSettingsCol.parent.sbSolidBg
+                            onClicked: if (Config.ready && Config.options.statusBar && !sbSettingsCol.parent.sbSolidBg)
+                                Config.options.statusBar.useGradient = !Config.options.statusBar.useGradient
+                        }
+
                         RowLayout {
                             id: statusBarGradientRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "gradient"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Use gradient"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Use gradient"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
                                 checked: Config.ready && Config.options.statusBar ? Config.options.statusBar.useGradient : true
-                                onToggled: if (Config.ready && Config.options.statusBar && !sbSettingsCol.parent.sbAlwaysSolid)
+                                onToggled: if (Config.ready && Config.options.statusBar && !sbSettingsCol.parent.sbSolidBg)
                                     Config.options.statusBar.useGradient = !Config.options.statusBar.useGradient
                             }
                         }
                     }
     
-                    // ── Background Style (None / Always / Adaptive) ────────────
                     SegmentedWrapper {
-                        visible: !sbSettingsCol.parent.isM3Style
                         Layout.fillWidth: true
-                        implicitHeight: statusBarBgRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, statusBarBgRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: statusBarBgRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "rectangle"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Background"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Background"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
-                                    model: [
-                                        { val: 0, label: "None" },
-                                        { val: 1, label: "Always" },
-                                        { val: 2, label: "Adaptive" }
-                                    ]
+                                    model: sbSettingsCol.parent.isM3Style ? [
+                                        { val: 0, label: I18nService.tr("Off") },
+                                        { val: 2, label: I18nService.tr("Hug") },
+                                        { val: 1, label: I18nService.tr("Full") }
+                                    ] : (sbSettingsCol.parent.sbIsCentered ? [
+                                        { val: 0, label: I18nService.tr("Off") },
+                                        { val: 3, label: I18nService.tr("Adaptive") },
+                                        { val: 1, label: I18nService.tr("Full") }
+                                    ] : [
+                                        { val: 0, label: I18nService.tr("Off") },
+                                        { val: 3, label: I18nService.tr("Adaptive") },
+                                        { val: 2, label: I18nService.tr("Hug") },
+                                        { val: 1, label: I18nService.tr("Full") }
+                                    ])
                                     delegate: SegmentedButton {
                                         required property var modelData
                                         buttonText: modelData.label
@@ -371,43 +706,33 @@ ColumnLayout {
                         }
                     }
 
-                     // ── Corner radius (visible when ANY background style is active) ──
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: sbCornerRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, sbCornerRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
-                        visible: sbSettingsCol.parent.sbAnyBgStyle && !sbSettingsCol.parent.isM3Style
+                        visible: (sbSettingsCol.parent.sbFullBg || (sbSettingsCol.parent.sbAdaptiveBg && !sbSettingsCol.parent.isM3Style)) && (Config.ready ? Config.options.statusBar?.layoutStyle !== "centered" : true)
                         RowLayout {
                             id: sbCornerRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 20 * Appearance.effectiveScale
-
-                            RowLayout {
-                                spacing: 16 * Appearance.effectiveScale
-                                Layout.preferredWidth: 70 * Appearance.effectiveScale
-                                MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { 
-                                    text: "Corner radius"
-                                    Layout.fillWidth: true
-                                    color: Appearance.colors.colOnLayer1 
-                                }
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
                             }
+                            spacing: 16 * Appearance.effectiveScale
 
-                            StyledSlider {
-                                Layout.fillWidth: true
-                                from: 0; to: 20; stepSize: 1
-                                value: Config.ready && Config.options.statusBar ? (Config.options.statusBar.backgroundCornerRadius ?? 20) : 20
-                                onMoved: if (Config.ready && Config.options.statusBar)
-                                    Config.options.statusBar.backgroundCornerRadius = Math.round(value)
-                            }
+                            MaterialSymbol { text: "rounded_corner"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
                             StyledText {
-                                text: Math.round(Config.ready && Config.options.statusBar
-                                    ? (Config.options.statusBar.backgroundCornerRadius ?? 20) : 20).toString() + "px"
+                                text: I18nService.tr("Rounded corners")
+                                Layout.fillWidth: true
                                 color: Appearance.colors.colOnLayer1
-                                Layout.preferredWidth: 50
-                                horizontalAlignment: Text.AlignRight
+                            }
+
+                            AndroidToggle {
+                                Layout.alignment: Qt.AlignVCenter
+                                checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.roundedCorners ?? true) : true
+                                onToggled: if (Config.ready && Config.options.statusBar)
+                                    Config.options.statusBar.roundedCorners = !(Config.options.statusBar.roundedCorners ?? true)
                             }
                         }
                     }
@@ -416,23 +741,25 @@ ColumnLayout {
                     SegmentedWrapper {
                         visible: !sbSettingsCol.parent.isM3Style
                         Layout.fillWidth: true
-                        implicitHeight: layoutStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, layoutStyleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: layoutStyleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "center_focus_strong"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Layout Style"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Layout Style"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "standard", label: "Standard" },
-                                        { id: "centered", label: "Centered (HUD)" }
+                                        { id: "standard", label: I18nService.tr("Standard") },
+                                        { id: "centered", label: I18nService.tr("Centered (HUD)") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -443,20 +770,57 @@ ColumnLayout {
                                         colActive: Appearance.m3colors.m3primary
                                         colActiveText: Appearance.m3colors.m3onPrimary
                                         colInactive: Appearance.m3colors.m3surfaceContainerLow
-                                        onClicked: if (Config.ready && Config.options.statusBar)
+                                        onClicked: if (Config.ready && Config.options.statusBar) {
                                             Config.options.statusBar.layoutStyle = modelData.id
+                                            if (modelData.id === "centered" && (Config.options.statusBar.backgroundStyle ?? 0) === 2)
+                                                Config.options.statusBar.backgroundStyle = 1
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
+                    // ── Centered Width (right below the Standard/Centered switch) ──
+                    SegmentedWrapper {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, centeredWidthRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        visible: Config.ready && Config.options.statusBar && Config.options.statusBar.layoutStyle === "centered" && !sbSettingsCol.parent.isM3Style
+                        RowLayout {
+                            id: centeredWidthRow
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
+                            spacing: 16 * Appearance.effectiveScale
+
+                            MaterialSymbol { text: "width_full"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText {
+                                text: I18nService.tr("Centered width")
+                                Layout.fillWidth: true
+                                color: Appearance.colors.colOnLayer1
+                            }
+
+                            StyledStepper {
+                                Layout.alignment: Qt.AlignVCenter
+                                from: 800; to: 2000; stepSize: 50
+                                decimals: 0
+                                suffix: "px"
+                                value: Config.ready && Config.options.statusBar ? (Config.options.statusBar.centeredWidth ?? 1200) : 1200
+                                onValueChanged: if (Config.ready && Config.options.statusBar)
+                                    Config.options.statusBar.centeredWidth = Math.round(value)
+                            }
+                        }
+                    }
 
                     } // End Layout & Appearance ColumnLayout
 
                     // ── Modules Positioning ──────────────────────────────────
                     StyledText {
-                        text: "Modules Positioning"
+                        text: I18nService.tr("Modules Positioning")
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
@@ -465,68 +829,83 @@ ColumnLayout {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4 * Appearance.effectiveScale
+                        spacing: 2 * Appearance.effectiveScale
 
                     // ── Center Module (Clock / None) ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: centerModuleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, centerModuleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: centerModuleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "view_agenda"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Center Module"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                            RowLayout {
-                                spacing: 2 * Appearance.effectiveScale
-                                Repeater {
-                                    model: [
-                                        { id: "clock", label: "Clock" },
-                                        { id: "none",  label: "None" }
-                                    ]
-                                    delegate: SegmentedButton {
-                                        required property var modelData
-                                        buttonText: modelData.label
-                                        isHighlighted: Config.ready && Config.options.statusBar
-                                            ? (Config.options.statusBar.centerModule ?? "clock") === modelData.id
-                                            : modelData.id === "clock"
-                                        colActive: Appearance.m3colors.m3primary
-                                        colActiveText: Appearance.m3colors.m3onPrimary
-                                        colInactive: Appearance.m3colors.m3surfaceContainerLow
-                                        onClicked: if (Config.ready && Config.options.statusBar) {
-                                            let currentCenter = Config.options.statusBar.centerModule ?? "clock";
-                                            let newCenter = modelData.id;
-                                            if (currentCenter === newCenter) return;
-                                            
-                                            let lefts = Array.from(Config.options.statusBar.leftModules || []);
-                                            let rights = Array.from(Config.options.statusBar.rightModules || []);
-                                            
-                                            if (newCenter === "clock") {
-                                                // Remove clock from left and right clusters if moving to center
-                                                lefts = lefts.filter(m => m !== "clock");
-                                                rights = rights.filter(m => m !== "clock");
-                                            } else if (newCenter === "none" && currentCenter === "clock") {
-                                                // Default to adding clock to right cluster if removed from center
-                                                if (!rights.includes("clock") && !lefts.includes("clock")) {
-                                                    if (rights.length < poolMaxModules) {
-                                                        rights.push("clock");
-                                                    } else if (lefts.length < poolMaxModules) {
-                                                        lefts.push("clock");
-                                                    }
-                                                }
+                            StyledText { text: I18nService.tr("Center Module"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                    RowLayout {
+                        spacing: 2 * Appearance.effectiveScale
+                        Repeater {
+                            model: [
+                                { id: "clock", label: I18nService.tr("Clock") },
+                                { id: "pcIsland", label: I18nService.tr("pC's Island") },
+                                { id: "none",  label: I18nService.tr("None") }
+                            ]
+                            delegate: SegmentedButton {
+                                required property var modelData
+                                buttonText: modelData.label
+                                isHighlighted: Config.ready && Config.options.statusBar
+                                    ? (Config.options.statusBar.centerModule ?? "clock") === modelData.id
+                                    : modelData.id === "clock"
+                                colActive: Appearance.m3colors.m3primary
+                                colActiveText: Appearance.m3colors.m3onPrimary
+                                colInactive: Appearance.m3colors.m3surfaceContainerLow
+                                onClicked: if (Config.ready && Config.options.statusBar) {
+                                    let currentCenter = Config.options.statusBar.centerModule ?? "clock";
+                                    let newCenter = modelData.id;
+                                    if (currentCenter === newCenter) return;
+
+                                    let lefts = Array.from(Config.options.statusBar.leftModules || []);
+                                    let rights = Array.from(Config.options.statusBar.rightModules || []);
+
+                                    if (newCenter === "clock") {
+                                        lefts = lefts.filter(m => m !== "clock");
+                                        rights = rights.filter(m => m !== "clock");
+                                    } else if (newCenter === "pcIsland") {
+                                        // Ensure workspaceIndicator in left cluster by default (unified style)
+                                        if (!lefts.includes("workspaceIndicator") && !rights.includes("workspaceIndicator")) {
+                                            if (lefts.length < poolMaxModules) lefts.push("workspaceIndicator");
+                                            else if (rights.length < poolMaxModules) rights.push("workspaceIndicator");
+                                        }
+                                        // Remove clock from clusters when pcIsland takes center
+                                        lefts = lefts.filter(m => m !== "clock");
+                                        rights = rights.filter(m => m !== "clock");
+                                    } else if (newCenter === "none" && currentCenter === "clock") {
+                                        if (!rights.includes("clock") && !lefts.includes("clock")) {
+                                            if (rights.length < poolMaxModules) {
+                                                rights.push("clock");
+                                            } else if (lefts.length < poolMaxModules) {
+                                                lefts.push("clock");
                                             }
-                                            
-                                            Config.options.statusBar.leftModules = lefts;
-                                            Config.options.statusBar.rightModules = rights;
-                                            Config.options.statusBar.centerModule = newCenter;
                                         }
                                     }
+
+                                    if (newCenter !== "pcIsland") {
+                                        lefts = lefts.filter(m => m !== "workspaceIndicator");
+                                        rights = rights.filter(m => m !== "workspaceIndicator");
+                                    }
+
+                                    Config.options.statusBar.leftModules = lefts;
+                                    Config.options.statusBar.rightModules = rights;
+                                    Config.options.statusBar.centerModule = newCenter;
                                 }
                             }
+                        }
+                    }
                         }
                     }
 
@@ -535,7 +914,7 @@ ColumnLayout {
                     // ── Left Cluster Modules (Dynamic Drag/Reorder & Add) ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: leftModsCol.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: leftModsCol.implicitHeight + (24 * Appearance.effectiveScale)
                         orientation: Qt.Vertical
                         maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
@@ -543,141 +922,120 @@ ColumnLayout {
                         ColumnLayout {
                             id: leftModsCol
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                                topMargin: 12 * Appearance.effectiveScale
+                                bottomMargin: 12 * Appearance.effectiveScale
+                            }
                             spacing: 12 * Appearance.effectiveScale
 
                             RowLayout {
                                 spacing: 16 * Appearance.effectiveScale
                                 MaterialSymbol { text: "align_horizontal_left"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { text: "Left Cluster Modules (" + getClusterPoints(getLeftModules()) + "/" + maxClusterPoints + ")"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; font.weight: Font.Medium }
+                                StyledText { text: I18nService.tr("Left Cluster Modules") + " (" + getClusterPoints(getLeftModules()) + "/" + maxClusterPoints + ")"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; font.weight: Font.Medium }
                                 
-                                // Add Module Dropdown Button
-                                Rectangle {
-                                    implicitWidth: 28 * Appearance.effectiveScale
-                                    implicitHeight: 28 * Appearance.effectiveScale
-                                    radius: 14 * Appearance.effectiveScale
-                                    color: Appearance.m3colors.m3primary
+                                // Add Module Dropdown Button (M3 FAB: rounded-square, full-circle when open, tertiary)
+                                Item {
+                                    id: leftFabHost
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitWidth: 40 * Appearance.effectiveScale
+                                    implicitHeight: 40 * Appearance.effectiveScale
                                     visible: getAvailableForCluster().length > 0 && getLeftModules().length < poolMaxModules
 
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: leftMenuOpened ? "close" : "add"
-                                        iconSize: 18 * Appearance.effectiveScale
-                                        color: Appearance.m3colors.m3onPrimary
-                                    }
-                                    MouseArea {
+                                    RippleButton {
+                                        id: leftFabButton
                                         anchors.fill: parent
+                                        buttonRadius: leftMenuOpened ? height / 2 : 12 * Appearance.effectiveScale
+                                        colBackground: Appearance.m3colors.m3tertiaryContainer
+                                        colBackgroundHover: Functions.ColorUtils.mix(Appearance.m3colors.m3tertiaryContainer, Appearance.m3colors.m3onTertiaryContainer, 0.9)
+                                        colRipple: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onTertiaryContainer, 0.15)
                                         onClicked: leftMenuOpened = !leftMenuOpened
+
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: leftMenuOpened ? "close" : "add"
+                                            iconSize: 22 * Appearance.effectiveScale
+                                            color: Appearance.m3colors.m3onTertiaryContainer
+                                        }
                                     }
                                 }
                             }
 
-                            // Active List Flow
-                            Flow {
+                            // Active List Flow (drag & drop reorder)
+                            Item {
+                                id: leftClusterArea
                                 Layout.fillWidth: true
-                                spacing: 6 * Appearance.effectiveScale
+                                implicitHeight: leftClusterFlow.implicitHeight
 
-                                Repeater {
-                                    model: getLeftModules()
-                                    delegate: Rectangle {
-                                        required property string modelData
-                                        required property int index
+                                // end4-style drop indicator: slides to the insertion point,
+                                // pills stay still (no 2D reflow mess).
+                                Rectangle {
+                                    id: leftDropIndicator
+                                    z: 5
+                                    width: 3 * Appearance.effectiveScale
+                                    implicitHeight: 32 * Appearance.effectiveScale
+                                    radius: 2 * Appearance.effectiveScale
+                                    color: Appearance.colors.colPrimary
+                                    visible: rootColumn.leftDropActive
+                                    property bool settling: false
 
-                                        readonly property var status: rootColumn.getModuleStatus(getLeftModules(), index)
-                                        readonly property bool hasWarning: status.isConflict || status.isOverflow
+                                    Behavior on x {
+                                        enabled: !leftDropIndicator.settling
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on y {
+                                        enabled: !leftDropIndicator.settling
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                    }
 
-                                        implicitWidth: modRow.implicitWidth + (16 * Appearance.effectiveScale)
-                                        implicitHeight: 32 * Appearance.effectiveScale
-                                        radius: 16 * Appearance.effectiveScale
-                                        color: hasWarning ? Appearance.m3colors.m3errorContainer : Appearance.m3colors.m3secondaryContainer
-
-                                        MouseArea {
-                                            id: pillHoverAreaLeft
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            acceptedButtons: Qt.NoButton
-                                        }
-
-                                        StyledToolTip {
-                                            text: status.tooltipText
-                                            alternativeVisibleCondition: hasWarning && pillHoverAreaLeft.containsMouse
-                                        }
-
-                                        RowLayout {
-                                            id: modRow
-                                            anchors.centerIn: parent
-                                            spacing: 6 * Appearance.effectiveScale
-
-                                            MaterialSymbol {
-                                                visible: hasWarning
-                                                text: "warning"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: Appearance.m3colors.m3onErrorContainer
-                                            }
-
-                                            StyledText {
-                                                text: getModuleName(modelData) + status.labelSuffix
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
-                                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                                font.weight: Font.Medium
-                                            }
-
-                                            // Move Left
-                                            MaterialSymbol {
-                                                visible: index > 0
-                                                text: "arrow_back"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getLeftModules();
-                                                        let realIdx = list.indexOf(modelData);
-                                                        if (realIdx > 0) {
-                                                            let temp = list[realIdx];
-                                                            list[realIdx] = list[realIdx - 1];
-                                                            list[realIdx - 1] = temp;
-                                                            Config.options.statusBar.leftModules = list;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // Move Right
-                                            MaterialSymbol {
-                                                visible: index < (getLeftModules().length - 1)
-                                                text: "arrow_forward"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getLeftModules();
-                                                        let realIdx = list.indexOf(modelData);
-                                                        if (realIdx < list.length - 1) {
-                                                            let temp = list[realIdx];
-                                                            list[realIdx] = list[realIdx + 1];
-                                                            list[realIdx + 1] = temp;
-                                                            Config.options.statusBar.leftModules = list;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // Remove
-                                            MaterialSymbol {
-                                                text: "close"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onSecondaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getLeftModules().filter(m => m !== modelData);
-                                                        Config.options.statusBar.leftModules = list;
-                                                    }
-                                                }
+                                    Connections {
+                                        target: rootColumn
+                                        function onLeftDropActiveChanged() {
+                                            if (rootColumn.leftDropActive) {
+                                                leftDropIndicator.settling = true
+                                                leftDropIndicator.x = rootColumn.indicatorPos("left", rootColumn.dropIndex).x
+                                                leftDropIndicator.y = rootColumn.indicatorPos("left", rootColumn.dropIndex).y - leftDropIndicator.height / 2
+                                                leftDropIndicator.settling = false
                                             }
                                         }
+                                        function onDropIndexChanged() {
+                                            if (rootColumn.leftDropActive && !leftDropIndicator.settling) {
+                                                leftDropIndicator.x = rootColumn.indicatorPos("left", rootColumn.dropIndex).x
+                                                leftDropIndicator.y = rootColumn.indicatorPos("left", rootColumn.dropIndex).y - leftDropIndicator.height / 2
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.top: parent.top
+                                        anchors.topMargin: -4 * Appearance.effectiveScale
+                                        width: 8 * Appearance.effectiveScale
+                                        height: 8 * Appearance.effectiveScale
+                                        radius: 4 * Appearance.effectiveScale
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: -4 * Appearance.effectiveScale
+                                        width: 8 * Appearance.effectiveScale
+                                        height: 8 * Appearance.effectiveScale
+                                        radius: 4 * Appearance.effectiveScale
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                }
+
+                                Flow {
+                                    id: leftClusterFlow
+                                    width: parent.width
+                                    spacing: 6 * Appearance.effectiveScale
+
+                                    Repeater {
+                                        id: leftRepeater
+                                        model: getLeftModules().map(function(m) { return { id: m, side: "left" }; })
+                                        delegate: modulePill
                                     }
                                 }
                             }
@@ -690,7 +1048,7 @@ ColumnLayout {
                                 spacing: 4 * Appearance.effectiveScale
 
                                 StyledText {
-                                    text: "Available modules to add:"
+                                    text: I18nService.tr("Available modules to add:")
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     color: Appearance.colors.colSubtext
                                 }
@@ -702,21 +1060,21 @@ ColumnLayout {
                                         model: getAvailableForCluster()
                                         delegate: Rectangle {
                                             required property var modelData
-                                            implicitWidth: addRow.implicitWidth + (12 * Appearance.effectiveScale)
-                                            implicitHeight: 28 * Appearance.effectiveScale
-                                            radius: 14 * Appearance.effectiveScale
+                                            implicitWidth: addRow.implicitWidth + (24 * Appearance.effectiveScale)
+                                            implicitHeight: 32 * Appearance.effectiveScale
+                                            radius: 8 * Appearance.effectiveScale
                                             color: Appearance.m3colors.m3surfaceContainerLow
 
                                             RowLayout {
                                                 id: addRow
                                                 anchors.centerIn: parent
-                                                spacing: 4 * Appearance.effectiveScale
-                                                MaterialSymbol { text: modelData.icon; iconSize: 14 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                                                spacing: 8 * Appearance.effectiveScale
                                                 StyledText { text: modelData.name; font.pixelSize: Appearance.font.pixelSize.smallest; color: Appearance.colors.colOnLayer1 }
                                             }
 
                                             MouseArea {
                                                 anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
                                                 onClicked: addToLeftCluster(modelData.id)
                                             }
                                         }
@@ -729,7 +1087,7 @@ ColumnLayout {
                     // ── Right Cluster Modules (Dynamic Drag/Reorder & Add) ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: rightModsCol.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: rightModsCol.implicitHeight + (24 * Appearance.effectiveScale)
                         orientation: Qt.Vertical
                         maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
@@ -737,135 +1095,120 @@ ColumnLayout {
                         ColumnLayout {
                             id: rightModsCol
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                                topMargin: 12 * Appearance.effectiveScale
+                                bottomMargin: 12 * Appearance.effectiveScale
+                            }
                             spacing: 12 * Appearance.effectiveScale
 
                             RowLayout {
                                 spacing: 16 * Appearance.effectiveScale
                                 MaterialSymbol { text: "align_horizontal_right"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { text: "Right Cluster Modules (" + getClusterPoints(getRightModules()) + "/" + maxClusterPoints + ")"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; font.weight: Font.Medium }
+                                StyledText { text: I18nService.tr("Right Cluster Modules") + " (" + getClusterPoints(getRightModules()) + "/" + maxClusterPoints + ")"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; font.weight: Font.Medium }
 
-                                // Add Module Dropdown Button
-                                Rectangle {
-                                    implicitWidth: 28 * Appearance.effectiveScale
-                                    implicitHeight: 28 * Appearance.effectiveScale
-                                    radius: 14 * Appearance.effectiveScale
-                                    color: Appearance.m3colors.m3primary
+                                // Add Module Dropdown Button (M3 FAB: rounded-square, full-circle when open, tertiary)
+                                Item {
+                                    id: rightFabHost
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitWidth: 40 * Appearance.effectiveScale
+                                    implicitHeight: 40 * Appearance.effectiveScale
                                     visible: getAvailableForCluster().length > 0 && getRightModules().length < poolMaxModules
 
-                                    MaterialSymbol {
-                                        anchors.centerIn: parent
-                                        text: rightMenuOpened ? "close" : "add"
-                                        iconSize: 18 * Appearance.effectiveScale
-                                        color: Appearance.m3colors.m3onPrimary
-                                    }
-                                    MouseArea {
+                                    RippleButton {
+                                        id: rightFabButton
                                         anchors.fill: parent
+                                        buttonRadius: rightMenuOpened ? height / 2 : 12 * Appearance.effectiveScale
+                                        colBackground: Appearance.m3colors.m3tertiaryContainer
+                                        colBackgroundHover: Functions.ColorUtils.mix(Appearance.m3colors.m3tertiaryContainer, Appearance.m3colors.m3onTertiaryContainer, 0.9)
+                                        colRipple: Functions.ColorUtils.applyAlpha(Appearance.m3colors.m3onTertiaryContainer, 0.15)
                                         onClicked: rightMenuOpened = !rightMenuOpened
+
+                                        MaterialSymbol {
+                                            anchors.centerIn: parent
+                                            text: rightMenuOpened ? "close" : "add"
+                                            iconSize: 22 * Appearance.effectiveScale
+                                            color: Appearance.m3colors.m3onTertiaryContainer
+                                        }
                                     }
                                 }
                             }
 
-                            // Active List Flow
-                            Flow {
+                            // Active List Flow (drag & drop reorder)
+                            Item {
+                                id: rightClusterArea
                                 Layout.fillWidth: true
-                                spacing: 6 * Appearance.effectiveScale
+                                implicitHeight: rightClusterFlow.implicitHeight
 
-                                Repeater {
-                                    model: getRightModules()
-                                    delegate: Rectangle {
-                                        required property string modelData
-                                        required property int index
+                                // end4-style drop indicator: slides to the insertion point,
+                                // pills stay still (no 2D reflow mess).
+                                Rectangle {
+                                    id: rightDropIndicator
+                                    z: 5
+                                    width: 3 * Appearance.effectiveScale
+                                    implicitHeight: 32 * Appearance.effectiveScale
+                                    radius: 2 * Appearance.effectiveScale
+                                    color: Appearance.colors.colPrimary
+                                    visible: rootColumn.rightDropActive
+                                    property bool settling: false
 
-                                        readonly property var status: rootColumn.getModuleStatus(getRightModules(), index)
-                                        readonly property bool hasWarning: status.isConflict || status.isOverflow
+                                    Behavior on x {
+                                        enabled: !rightDropIndicator.settling
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on y {
+                                        enabled: !rightDropIndicator.settling
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                    }
 
-                                        implicitWidth: modRowRight.implicitWidth + (16 * Appearance.effectiveScale)
-                                        implicitHeight: 32 * Appearance.effectiveScale
-                                        radius: 16 * Appearance.effectiveScale
-                                        color: hasWarning ? Appearance.m3colors.m3errorContainer : Appearance.m3colors.m3tertiaryContainer
-
-                                        MouseArea {
-                                            id: pillHoverAreaRight
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            acceptedButtons: Qt.NoButton
-                                        }
-
-                                        StyledToolTip {
-                                            text: status.tooltipText
-                                            alternativeVisibleCondition: hasWarning && pillHoverAreaRight.containsMouse
-                                        }
-
-                                        RowLayout {
-                                            id: modRowRight
-                                            anchors.centerIn: parent
-                                            spacing: 6 * Appearance.effectiveScale
-
-                                            MaterialSymbol {
-                                                visible: hasWarning
-                                                text: "warning"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: Appearance.m3colors.m3onErrorContainer
-                                            }
-
-                                            StyledText {
-                                                text: getModuleName(modelData) + status.labelSuffix
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onTertiaryContainer
-                                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                                font.weight: Font.Medium
-                                            }
-
-                                            // Move Left
-                                            MaterialSymbol {
-                                                visible: index > 0
-                                                text: "arrow_back"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onTertiaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getRightModules();
-                                                        let temp = list[index];
-                                                        list[index] = list[index - 1];
-                                                        list[index - 1] = temp;
-                                                        Config.options.statusBar.rightModules = list;
-                                                    }
-                                                }
-                                            }
-
-                                            // Move Right
-                                            MaterialSymbol {
-                                                visible: index < (getRightModules().length - 1)
-                                                text: "arrow_forward"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onTertiaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getRightModules();
-                                                        let temp = list[index];
-                                                        list[index] = list[index + 1];
-                                                        list[index + 1] = temp;
-                                                        Config.options.statusBar.rightModules = list;
-                                                    }
-                                                }
-                                            }
-
-                                            // Remove
-                                            MaterialSymbol {
-                                                text: "close"
-                                                iconSize: 14 * Appearance.effectiveScale
-                                                color: hasWarning ? Appearance.m3colors.m3onErrorContainer : Appearance.m3colors.m3onTertiaryContainer
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    onClicked: {
-                                                        let list = getRightModules().filter(m => m !== modelData);
-                                                        Config.options.statusBar.rightModules = list;
-                                                    }
-                                                }
+                                    Connections {
+                                        target: rootColumn
+                                        function onRightDropActiveChanged() {
+                                            if (rootColumn.rightDropActive) {
+                                                rightDropIndicator.settling = true
+                                                rightDropIndicator.x = rootColumn.indicatorPos("right", rootColumn.dropIndex).x
+                                                rightDropIndicator.y = rootColumn.indicatorPos("right", rootColumn.dropIndex).y - rightDropIndicator.height / 2
+                                                rightDropIndicator.settling = false
                                             }
                                         }
+                                        function onDropIndexChanged() {
+                                            if (rootColumn.rightDropActive && !rightDropIndicator.settling) {
+                                                rightDropIndicator.x = rootColumn.indicatorPos("right", rootColumn.dropIndex).x
+                                                rightDropIndicator.y = rootColumn.indicatorPos("right", rootColumn.dropIndex).y - rightDropIndicator.height / 2
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.top: parent.top
+                                        anchors.topMargin: -4 * Appearance.effectiveScale
+                                        width: 8 * Appearance.effectiveScale
+                                        height: 8 * Appearance.effectiveScale
+                                        radius: 4 * Appearance.effectiveScale
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: -4 * Appearance.effectiveScale
+                                        width: 8 * Appearance.effectiveScale
+                                        height: 8 * Appearance.effectiveScale
+                                        radius: 4 * Appearance.effectiveScale
+                                        color: Appearance.colors.colPrimary
+                                    }
+                                }
+
+                                Flow {
+                                    id: rightClusterFlow
+                                    width: parent.width
+                                    spacing: 6 * Appearance.effectiveScale
+
+                                    Repeater {
+                                        id: rightRepeater
+                                        model: getRightModules().map(function(m) { return { id: m, side: "right" }; })
+                                        delegate: modulePill
                                     }
                                 }
                             }
@@ -878,7 +1221,7 @@ ColumnLayout {
                                 spacing: 4 * Appearance.effectiveScale
 
                                 StyledText {
-                                    text: "Available modules to add:"
+                                    text: I18nService.tr("Available modules to add:")
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     color: Appearance.colors.colSubtext
                                 }
@@ -890,21 +1233,21 @@ ColumnLayout {
                                         model: getAvailableForCluster()
                                         delegate: Rectangle {
                                             required property var modelData
-                                            implicitWidth: addRowRight.implicitWidth + (12 * Appearance.effectiveScale)
-                                            implicitHeight: 28 * Appearance.effectiveScale
-                                            radius: 14 * Appearance.effectiveScale
+                                            implicitWidth: addRowRight.implicitWidth + (24 * Appearance.effectiveScale)
+                                            implicitHeight: 32 * Appearance.effectiveScale
+                                            radius: 8 * Appearance.effectiveScale
                                             color: Appearance.m3colors.m3surfaceContainerLow
 
                                             RowLayout {
                                                 id: addRowRight
                                                 anchors.centerIn: parent
-                                                spacing: 4 * Appearance.effectiveScale
-                                                MaterialSymbol { text: modelData.icon; iconSize: 14 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                                                spacing: 8 * Appearance.effectiveScale
                                                 StyledText { text: modelData.name; font.pixelSize: Appearance.font.pixelSize.smallest; color: Appearance.colors.colOnLayer1 }
                                             }
 
                                             MouseArea {
                                                 anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
                                                 onClicked: addToRightCluster(modelData.id)
                                             }
                                         }
@@ -918,23 +1261,25 @@ ColumnLayout {
                     // ── Notification Unread Attachment (Distro Icon vs Status Icons) ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: notifPositionRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, notifPositionRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: notifPositionRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "notifications"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Notification Unread Badge Host"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Notification Unread Badge Host"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "distroIcon", label: "Distro Icon" },
-                                        { id: "statusIconsGroup", label: "Status Icons" }
+                                        { id: "distroIcon", label: I18nService.tr("Distro Icon") },
+                                        { id: "statusIconsGroup", label: I18nService.tr("Status Icons") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -956,24 +1301,26 @@ ColumnLayout {
                     // ── Notification Counter Style ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: notifCounterStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, notifCounterStyleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: notifCounterStyleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "mark_chat_unread"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Notification Counter"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Notification Counter"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "counter", label: "Counter" },
-                                        { id: "simple", label: "Simple" },
-                                        { id: "hidden", label: "Hidden" }
+                                        { id: "counter", label: I18nService.tr("Counter") },
+                                        { id: "simple", label: I18nService.tr("Simple") },
+                                        { id: "hidden", label: I18nService.tr("Hidden") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -995,9 +1342,8 @@ ColumnLayout {
                     // ── System Monitor Options ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: sysMonRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, sysMonRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         visible: Config.ready && Config.options.statusBar && (
                             (Config.options.statusBar.leftModules && Config.options.statusBar.leftModules.includes("systemMonitor")) ||
@@ -1006,10 +1352,13 @@ ColumnLayout {
                         RowLayout {
                             id: sysMonRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "memory"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "System Monitor Options"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("System Monitor Options"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             
                             RowLayout {
                                 spacing: 10 * Appearance.effectiveScale
@@ -1020,7 +1369,7 @@ ColumnLayout {
                                         checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showSystemMonitorCpu ?? true) : true
                                         onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.showSystemMonitorCpu = !Config.options.statusBar.showSystemMonitorCpu
                                     }
-                                    StyledText { text: "CPU"; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
+                                    StyledText { text: I18nService.tr("CPU"); color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                                 RowLayout {
                                     spacing: 4 * Appearance.effectiveScale
@@ -1028,7 +1377,7 @@ ColumnLayout {
                                         checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showSystemMonitorRam ?? true) : true
                                         onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.showSystemMonitorRam = !Config.options.statusBar.showSystemMonitorRam
                                     }
-                                    StyledText { text: "RAM"; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
+                                    StyledText { text: I18nService.tr("RAM"); color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                                 RowLayout {
                                     spacing: 4 * Appearance.effectiveScale
@@ -1036,7 +1385,7 @@ ColumnLayout {
                                         checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showSystemMonitorSwap ?? false) : false
                                         onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.showSystemMonitorSwap = !Config.options.statusBar.showSystemMonitorSwap
                                     }
-                                    StyledText { text: "Swap"; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
+                                    StyledText { text: I18nService.tr("Swap"); color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                                 RowLayout {
                                     spacing: 4 * Appearance.effectiveScale
@@ -1044,7 +1393,7 @@ ColumnLayout {
                                         checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showSystemMonitorTemp ?? true) : true
                                         onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.showSystemMonitorTemp = !Config.options.statusBar.showSystemMonitorTemp
                                     }
-                                    StyledText { text: "Temp"; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
+                                    StyledText { text: I18nService.tr("Temp"); color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                                 RowLayout {
                                     spacing: 4 * Appearance.effectiveScale
@@ -1052,7 +1401,7 @@ ColumnLayout {
                                         checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showSystemMonitorText ?? false) : false
                                         onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.showSystemMonitorText = !Config.options.statusBar.showSystemMonitorText
                                     }
-                                    StyledText { text: "Text"; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
+                                    StyledText { text: I18nService.tr("Text"); color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
                                 }
                             }
                         }
@@ -1061,9 +1410,8 @@ ColumnLayout {
                     // ── System Monitor Style ────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: sysMonStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, sysMonStyleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         visible: Config.ready && Config.options.statusBar && (
                             (Config.options.statusBar.leftModules && Config.options.statusBar.leftModules.includes("systemMonitor")) ||
@@ -1072,16 +1420,19 @@ ColumnLayout {
                         RowLayout {
                             id: sysMonStyleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "style"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "System Monitor Style"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("System Monitor Style"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "outline", label: "Outline" },
-                                        { id: "filled", label: "Filled" }
+                                        { id: "outline", label: I18nService.tr("Outline") },
+                                        { id: "filled", label: I18nService.tr("Filled") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -1100,52 +1451,11 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Centered Width (only visible when centered is active) ──
-                    SegmentedWrapper {
-                        Layout.fillWidth: true
-                        implicitHeight: centeredWidthRow.implicitHeight + (36 * Appearance.effectiveScale)
-                        orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
-                        color: Appearance.m3colors.m3surfaceContainerHigh
-                        visible: Config.ready && Config.options.statusBar && Config.options.statusBar.layoutStyle === "centered" && !sbSettingsCol.parent.isM3Style
-                        RowLayout {
-                            id: centeredWidthRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 20 * Appearance.effectiveScale
-
-                            RowLayout {
-                                spacing: 16 * Appearance.effectiveScale
-                                Layout.preferredWidth: 70 * Appearance.effectiveScale // Ramped down to give maximum space to slider
-                                MaterialSymbol { text: "width_full"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { 
-                                    text: "Centered width"
-                                    Layout.fillWidth: true
-                                    color: Appearance.colors.colOnLayer1 
-                                }
-                            }
-
-                            StyledSlider {
-                                Layout.fillWidth: true
-                                from: 800; to: 2000; stepSize: 50
-                                value: Config.ready && Config.options.statusBar ? (Config.options.statusBar.centeredWidth ?? 1200) : 1200
-                                onMoved: if (Config.ready && Config.options.statusBar)
-                                    Config.options.statusBar.centeredWidth = Math.round(value)
-                            }
-                            StyledText {
-                                text: Math.round(Config.ready && Config.options.statusBar
-                                    ? (Config.options.statusBar.centeredWidth ?? 1200) : 1200).toString() + "px"
-                                color: Appearance.colors.colOnLayer1
-                                Layout.preferredWidth: 50 * Appearance.effectiveScale
-                                horizontalAlignment: Text.AlignRight
-                            }
-                        }
-                    }
-
                     } // End Modules Positioning ColumnLayout
 
                     // ── Modules Styling ──────────────────────────────────────
                     StyledText {
-                        text: "Modules Styling"
+                        text: I18nService.tr("Modules Styling")
                         font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnLayer1
@@ -1154,29 +1464,31 @@ ColumnLayout {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4 * Appearance.effectiveScale
+                        spacing: 2 * Appearance.effectiveScale
 
                     // ── Workspace Style (Shape) ──
                     SegmentedWrapper {
-                        visible: !sbSettingsCol.parent.isM3Style
+                        visible: !sbSettingsCol.parent.isM3Style && !rootColumn.isPcIslandActive
                         Layout.fillWidth: true
-                        implicitHeight: wsStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, wsStyleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: wsStyleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "layers"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Indicator Shape"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Indicator Shape"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "pill", label: "Pill" },
-                                        { id: "unified", label: "Unified" }
+                                        { id: "pill", label: I18nService.tr("Pill") },
+                                        { id: "unified", label: I18nService.tr("Unified") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -1198,25 +1510,27 @@ ColumnLayout {
                     // ── Workspace Style (Label) ──
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: wsLabelRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, wsLabelRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: wsLabelRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "format_list_numbered"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Indicator Label"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Indicator Label"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "none", label: "None" },
-                                        { id: "numeric", label: "Numeric" },
-                                        { id: "japanese", label: "Japanese" },
-                                        { id: "roman", label: "Roman" }
+                                        { id: "none", label: I18nService.tr("None") },
+                                        { id: "numeric", label: I18nService.tr("Numeric") },
+                                        { id: "japanese", label: I18nService.tr("Japanese") },
+                                        { id: "roman", label: I18nService.tr("Roman") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -1235,67 +1549,29 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Workspace Transition Orientation ──
-                    SegmentedWrapper {
-                        Layout.fillWidth: true
-                        implicitHeight: wsTransitionRow.implicitHeight + (36 * Appearance.effectiveScale)
-                        orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
-                        color: Appearance.m3colors.m3surfaceContainerHigh
-                        RowLayout {
-                            id: wsTransitionRow
-                            anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "swap_calls"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Transition Direction"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                            RowLayout {
-                                spacing: 2 * Appearance.effectiveScale
-                                Repeater {
-                                    model: [
-                                        { id: "slide", label: "Horizontal" },
-                                        { id: "slidevert", label: "Vertical" }
-                                    ]
-                                    delegate: SegmentedButton {
-                                        required property var modelData
-                                        buttonText: modelData.label
-                                        isHighlighted: Config.ready && Config.options.workspaces
-                                            ? (Config.options.workspaces.transitionStyle ?? "slide") === modelData.id
-                                            : modelData.id === "slide"
-                                        colActive: Appearance.m3colors.m3primary
-                                        colActiveText: Appearance.m3colors.m3onPrimary
-                                        colInactive: Appearance.m3colors.m3surfaceContainerLow
-                                        onClicked: if (Config.ready && Config.options.workspaces) {
-                                            Config.options.workspaces.transitionStyle = modelData.id
-                                            HyprlandData.setWorkspaceTransition(modelData.id)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     // ── Island Style ──
                     SegmentedWrapper {
-                        visible: !sbSettingsCol.parent.isM3Style
+                        visible: sbSettingsCol.parent.sbIslandStyleVisible
                         Layout.fillWidth: true
-                        implicitHeight: islandStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, islandStyleRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: islandStyleRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "animation"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Island Style"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledText { text: I18nService.tr("Island Style"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "pill", label: "Pill" },
-                                        { id: "waterdrop", label: "Waterdrop" }
+                                        { id: "pill", label: I18nService.tr("Pill") },
+                                        { id: "waterdrop", label: I18nService.tr("Waterdrop") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -1314,27 +1590,96 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Tray Style ──
+                    // ── pC Island: Visualizer Style ──
                     SegmentedWrapper {
+                        visible: rootColumn.isPcIslandActive
                         Layout.fillWidth: true
-                        implicitHeight: trayStyleRow.implicitHeight + (36 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, pcVisRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
-                            id: trayStyleRow
+                            id: pcVisRow
                             anchors.fill: parent
-                            anchors.margins: 16 * Appearance.effectiveScale
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "apps"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Tray Style"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            MaterialSymbol { text: "graphic_eq"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("pC Visualizer"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
                                 spacing: 2 * Appearance.effectiveScale
                                 Repeater {
                                     model: [
-                                        { id: "all", label: "All" },
-                                        { id: "adaptive", label: "Adaptive" },
-                                        { id: "hide", label: "Hide" }
+                                        { id: "dots", label: I18nService.tr("Dots") },
+                                        { id: "wave", label: I18nService.tr("Wave") },
+                                        { id: "none", label: I18nService.tr("None") }
+                                    ]
+                                    delegate: SegmentedButton {
+                                        required property var modelData
+                                        buttonText: modelData.label
+                                        isHighlighted: Config.ready && Config.options.statusBar && Config.options.statusBar.pcIsland
+                                            ? Config.options.statusBar.pcIsland.visualizerStyle === modelData.id
+                                            : modelData.id === "dots"
+                                        colActive: Appearance.m3colors.m3primary
+                                        colActiveText: Appearance.m3colors.m3onPrimary
+                                        colInactive: Appearance.m3colors.m3surfaceContainerLow
+                                        onClicked: if (Config.ready && Config.options.statusBar && Config.options.statusBar.pcIsland)
+                                            Config.options.statusBar.pcIsland.visualizerStyle = modelData.id
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── pC Island: Media Controls ──
+                    SegmentedWrapper {
+                        visible: rootColumn.isPcIslandActive
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, pcMediaRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        RowLayout {
+                            id: pcMediaRow
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "play_circle"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Media Buttons"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            AndroidToggle {
+                                checked: Config.ready && Config.options.statusBar && Config.options.statusBar.pcIsland ? Config.options.statusBar.pcIsland.showMediaControls : false
+                                onToggled: if (Config.ready && Config.options.statusBar && Config.options.statusBar.pcIsland)
+                                    Config.options.statusBar.pcIsland.showMediaControls = !Config.options.statusBar.pcIsland.showMediaControls
+                            }
+                        }
+                    }
+
+                    // ── Tray Style ──
+                    SegmentedWrapper {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, trayStyleRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        RowLayout {
+                            id: trayStyleRow
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "apps"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Tray Style"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            RowLayout {
+                                spacing: 2 * Appearance.effectiveScale
+                                Repeater {
+                                    model: [
+                                        { id: "all", label: I18nService.tr("All") },
+                                        { id: "adaptive", label: I18nService.tr("Adaptive") },
+                                        { id: "hide", label: I18nService.tr("Hide") }
                                     ]
                                     delegate: SegmentedButton {
                                         required property var modelData
@@ -1353,78 +1698,137 @@ ColumnLayout {
                         }
                     }
 
-                    // ── Monochrome Tray Icons ──
+                    // ── Volume Indicator ──
                     SegmentedWrapper {
+                        id: volumeIndicatorCard
                         Layout.fillWidth: true
-                        implicitHeight: monochromeTrayRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, volumeIndicatorRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
+
+                        RippleButton {
+                            anchors.fill: parent
+                            colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                            colBackgroundHover: Appearance.m3colors.m3surfaceContainerHigh
+                            buttonRadius: 0
+                            topLeftRadius: volumeIndicatorCard.rTopLeft
+                            topRightRadius: volumeIndicatorCard.rTopRight
+                            bottomLeftRadius: volumeIndicatorCard.rBottomLeft
+                            bottomRightRadius: volumeIndicatorCard.rBottomRight
+                            onClicked: if (Config.ready && Config.options.statusBar)
+                                Config.options.statusBar.showVolumeIndicator = !Config.options.statusBar.showVolumeIndicator
+                        }
+
                         RowLayout {
-                            id: monochromeTrayRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            id: volumeIndicatorRow
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
-                            MaterialSymbol { text: "palette"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Monochrome tray icons"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            MaterialSymbol { text: "volume_up"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Volume Indicator"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             AndroidToggle {
-                                checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.trayMonochromeIcons ?? false) : false
+                                checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showVolumeIndicator ?? true) : true
                                 onToggled: if (Config.ready && Config.options.statusBar)
-                                    Config.options.statusBar.trayMonochromeIcons = !Config.options.statusBar.trayMonochromeIcons
+                                    Config.options.statusBar.showVolumeIndicator = !Config.options.statusBar.showVolumeIndicator
                             }
                         }
                     }
 
-                    // ── Volume Indicator ──
+                    // ── Monochrome Tray Icons (Fork) ──
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: volumeIndicatorCol.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, trayMonoRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
-                        ColumnLayout {
-                            id: volumeIndicatorCol
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
-                            spacing: 12 * Appearance.effectiveScale
+                        RowLayout {
+                            id: trayMonoRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "filter_b_and_w"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Monochrome tray icons"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            AndroidToggle {
+                                checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.trayMonochromeIcons ?? false) : false
+                                onToggled: if (Config.ready && Config.options.statusBar) Config.options.statusBar.trayMonochromeIcons = !Config.options.statusBar.trayMonochromeIcons
+                            }
+                        }
+                    }
 
+                    // ── Volume Indicator Display Mode (Fork) ──
+                    SegmentedWrapper {
+                        Layout.fillWidth: true
+                        visible: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showVolumeIndicator ?? true) : true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, volModeRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        RowLayout {
+                            id: volModeRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "volume_mute"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Volume Indicator Mode"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
-                                id: volumeIndicatorRow
-                                Layout.fillWidth: true
-                                spacing: 16 * Appearance.effectiveScale
-                                MaterialSymbol { text: "volume_up"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { text: "Volume Indicator"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                                AndroidToggle {
-                                    checked: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showVolumeIndicator ?? true) : true
-                                    onToggled: if (Config.ready && Config.options.statusBar)
-                                        Config.options.statusBar.showVolumeIndicator = !Config.options.statusBar.showVolumeIndicator
+                                spacing: 2 * Appearance.effectiveScale
+                                Repeater {
+                                    model: [
+                                        { id: "mutedOnly", label: I18nService.tr("Muted only") },
+                                        { id: "always", label: I18nService.tr("Always") }
+                                    ]
+                                    delegate: SegmentedButton {
+                                        required property var modelData
+                                        buttonText: modelData.label
+                                        isHighlighted: Config.ready && Config.options.statusBar
+                                            ? (Config.options.statusBar.volumeIndicatorMode ?? "mutedOnly") === modelData.id
+                                            : modelData.id === "mutedOnly"
+                                        colActive: Appearance.m3colors.m3primary
+                                        colActiveText: Appearance.m3colors.m3onPrimary
+                                        colInactive: Appearance.m3colors.m3surfaceContainerLow
+                                        onClicked: if (Config.ready && Config.options.statusBar)
+                                            Config.options.statusBar.volumeIndicatorMode = modelData.id
+                                    }
                                 }
                             }
+                        }
+                    }
 
+                    // ── Workspace Transition Direction (Fork) ──
+                    SegmentedWrapper {
+                        Layout.fillWidth: true
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, wsDirRow.implicitHeight)
+                        orientation: Qt.Vertical
+                        color: Appearance.m3colors.m3surfaceContainerHigh
+                        RowLayout {
+                            id: wsDirRow
+                            anchors.fill: parent
+                            anchors { leftMargin: 16 * Appearance.effectiveScale; rightMargin: 16 * Appearance.effectiveScale }
+                            spacing: 16 * Appearance.effectiveScale
+                            MaterialSymbol { text: "swap_horiz"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
+                            StyledText { text: I18nService.tr("Transition Direction"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
                             RowLayout {
-                                visible: Config.ready && Config.options.statusBar ? (Config.options.statusBar.showVolumeIndicator ?? true) : true
-                                Layout.fillWidth: true
-                                spacing: 16 * Appearance.effectiveScale
-
-                                MaterialSymbol { text: "tune"; iconSize: 20 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                                StyledText { text: "Display Mode"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1; font.pixelSize: Appearance.font.pixelSize.smaller }
-
-                                RowLayout {
-                                    spacing: 2 * Appearance.effectiveScale
-                                    Repeater {
-                                        model: [
-                                            { id: "always", label: "Always" },
-                                            { id: "mutedOnly", label: "Only Muted" }
-                                        ]
-                                        delegate: SegmentedButton {
-                                            required property var modelData
-                                            buttonText: modelData.label
-                                            isHighlighted: Config.ready && Config.options.statusBar
-                                                ? (Config.options.statusBar.volumeIndicatorMode ?? "mutedOnly") === modelData.id
-                                                : modelData.id === "mutedOnly"
-                                            colActive: Appearance.m3colors.m3primary
-                                            colActiveText: Appearance.m3colors.m3onPrimary
-                                            colInactive: Appearance.m3colors.m3surfaceContainerLow
-                                            onClicked: if (Config.ready && Config.options.statusBar)
-                                                Config.options.statusBar.volumeIndicatorMode = modelData.id
+                                spacing: 2 * Appearance.effectiveScale
+                                Repeater {
+                                    model: [
+                                        { id: "slide", label: I18nService.tr("Horizontal") },
+                                        { id: "slidevert", label: I18nService.tr("Vertical") }
+                                    ]
+                                    delegate: SegmentedButton {
+                                        required property var modelData
+                                        buttonText: modelData.label
+                                        isHighlighted: Config.ready && Config.options.workspaces
+                                            ? (Config.options.workspaces.transitionStyle ?? "slide") === modelData.id
+                                            : modelData.id === "slide"
+                                        colActive: Appearance.m3colors.m3primary
+                                        colActiveText: Appearance.m3colors.m3onPrimary
+                                        colInactive: Appearance.m3colors.m3surfaceContainerLow
+                                        onClicked: {
+                                            if (Config.ready && Config.options.workspaces) {
+                                                Config.options.workspaces.transitionStyle = modelData.id;
+                                                HyprlandData.setWorkspaceTransition(modelData.id);
+                                            }
                                         }
                                     }
                                 }
@@ -1435,54 +1839,26 @@ ColumnLayout {
                     // ── Workspace count ──────────────────────────────────────────
                     SegmentedWrapper {
                         Layout.fillWidth: true
-                        implicitHeight: sbWorkspaceRow.implicitHeight + (32 * Appearance.effectiveScale)
+                        implicitHeight: Math.max(64 * Appearance.effectiveScale, sbWorkspaceRow.implicitHeight)
                         orientation: Qt.Vertical
-                        maxRadius: 20 * Appearance.effectiveScale
                         color: Appearance.m3colors.m3surfaceContainerHigh
                         RowLayout {
                             id: sbWorkspaceRow
-                            anchors.fill: parent; anchors.margins: 16 * Appearance.effectiveScale
+                            anchors.fill: parent
+                            anchors {
+                                leftMargin: 16 * Appearance.effectiveScale
+                                rightMargin: 16 * Appearance.effectiveScale
+                            }
                             spacing: 16 * Appearance.effectiveScale
                             MaterialSymbol { text: "grid_view"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary }
-                            StyledText { text: "Workspace count"; Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
-                            RowLayout {
-                                spacing: 8 * Appearance.effectiveScale
-                                M3IconButton {
-                                    iconName: "remove"
-                                    iconSize: 18 * Appearance.effectiveScale
-                                    implicitWidth: 32 * Appearance.effectiveScale; implicitHeight: 32 * Appearance.effectiveScale
-                                    buttonRadius: 16 * Appearance.effectiveScale
-                                    colBackground: Appearance.m3colors.m3surfaceContainerLow
-                                    color: Appearance.m3colors.m3primary
-                                    onClicked: {
-                                        if (Config.ready && Config.options.workspaces) {
-                                            let val = Config.options.workspaces.max_shown ?? 5
-                                            if (val > 1) Config.options.workspaces.max_shown = val - 1
-                                        }
-                                    }
-                                }
-                                StyledText {
-                                    text: (Config.ready && Config.options.workspaces ? (Config.options.workspaces.max_shown ?? 5) : 5).toString()
-                                    color: Appearance.colors.colOnLayer1
-                                    font.pixelSize: Appearance.font.pixelSize.normal
-                                    font.weight: Font.Medium
-                                    Layout.preferredWidth: 30 * Appearance.effectiveScale
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
-                                M3IconButton {
-                                    iconName: "add"
-                                    iconSize: 18 * Appearance.effectiveScale
-                                    implicitWidth: 32 * Appearance.effectiveScale; implicitHeight: 32 * Appearance.effectiveScale
-                                    buttonRadius: 16 * Appearance.effectiveScale
-                                    colBackground: Appearance.m3colors.m3surfaceContainerLow
-                                    color: Appearance.m3colors.m3primary
-                                    onClicked: {
-                                        if (Config.ready && Config.options.workspaces) {
-                                            let val = Config.options.workspaces.max_shown ?? 5
-                                            if (val < 20) Config.options.workspaces.max_shown = val + 1
-                                        }
-                                    }
-                                }
+                            StyledText { text: I18nService.tr("Workspace count"); Layout.fillWidth: true; color: Appearance.colors.colOnLayer1 }
+                            StyledStepper {
+                                Layout.alignment: Qt.AlignVCenter
+                                value: Config.ready && Config.options.workspaces ? (Config.options.workspaces.max_shown ?? 5) : 5
+                                from: 1; to: 20; stepSize: 1
+                                decimals: 0
+                                onValueChanged: if (Config.ready && Config.options.workspaces)
+                                    Config.options.workspaces.max_shown = Math.round(value)
                             }
                         }
                     }
