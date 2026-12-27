@@ -17,35 +17,193 @@ import Quickshell.Io
 Item {
     id: mainSelector
     
+    Item {
+        id: focusStealer
+        width: 0; height: 0
+        visible: true
+        focus: true
+    }
+    
+    property bool cheatsheetOpen: false
+
+    function requestDeleteWallpaper(filePath) {
+        const clean = (filePath || "").toString().replace(/^file:\/\//, "");
+        if (!clean) return;
+        const name = clean.split("/").pop();
+        DialogService.requestConfirmation({
+            titleText: I18nService.tr("Delete wallpaper?"),
+            messageText: name,
+            confirmText: I18nService.tr("Delete"),
+            cancelText: I18nService.tr("Cancel"),
+            iconText: "delete",
+            isDestructive: true
+        }, () => {
+            Quickshell.execDetached(["rm", "-f", clean]);
+            Wallpapers.notifyFileDeleted(clean);
+        }, null);
+    }
+
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_Slash) {
+            mainSelector.cheatsheetOpen = !mainSelector.cheatsheetOpen;
+            event.accepted = true;
+        } else if (mainSelector.cheatsheetOpen && event.key === Qt.Key_Escape) {
+            mainSelector.cheatsheetOpen = false;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Escape) {
+            close();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_X) {
+            headerComponent.focusSearch();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_C) {
+            if (!headerComponent.isSearchFocused) {
+                GlobalStates.wallpaperSelectorTarget = (GlobalStates.wallpaperSelectorTarget === "desktop") ? "lock" : "desktop";
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_D) {
+            if (!headerComponent.isSearchFocused && Config.ready && GlobalStates.wallpaperSelectorTarget === "lock") {
+                Config.options.lock.useSeparateWallpaper = !Config.options.lock.useSeparateWallpaper;
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_V) {
+            if (!headerComponent.isSearchFocused) {
+                mainSelector.sortMode = (mainSelector.sortMode === "name_asc") ? "name_desc" : "name_asc";
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_F) {
+            if (!headerComponent.isSearchFocused) {
+                gridComponent.toggleFavoriteCurrent();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Z) {
+            if (!headerComponent.isSearchFocused && mainSelector.onlineMode) {
+                let nextIdx = (mainSelector.onlineProviderIndex === 0) ? 1 : 0;
+                mainSelector.switchOnlineProvider(nextIdx);
+            } else if (!headerComponent.isSearchFocused && mainSelector.liveMode) {
+                let nextIdx = (mainSelector.liveBackendIndex === 0) ? 1 : 0;
+                mainSelector.switchLiveBackend(nextIdx);
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_A) {
+            if (!headerComponent.isSearchFocused) {
+                gridComponent.downloadOnlyCurrent();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_S) {
+            if (!headerComponent.isSearchFocused) {
+                gridComponent.searchSimilarCurrent();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_R) {
+            if (!headerComponent.isSearchFocused && !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.liveMode) {
+                mainSelector.triggerRandomWallpaper();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            if (!headerComponent.isSearchFocused) {
+                sidebarComponent.cycleTab(event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier));
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            if (!headerComponent.isSearchFocused) {
+                gridComponent.focusGrid();
+                // Let the grid handle the event if possible, though setting focus here might swallow the first press
+            }
+        }
+    }
+    
+    onVisibleChanged: {
+        if (visible) {
+            gridComponent.focusGrid();
+        } else {
+            mainSelector.cheatsheetOpen = false;
+        }
+    }
+
+    Connections {
+        target: GlobalStates
+        function onWallpaperSelectorOpenChanged() {
+            if (!GlobalStates.wallpaperSelectorOpen) mainSelector.cheatsheetOpen = false;
+        }
+    }
+    
     // Explicit reference for child components to avoid ReferenceError
     readonly property Item selectorItem: mainSelector
 
-    property string fileToDeletePath: ""
-    property string fileToDeleteName: ""
-    property bool confirmDeleteVisible: false
-
     ListModel {
-        id: customFoldersModel
+        id: globalCustomFoldersModel
     }
 
+    ListModel {
+        id: globalFavModel
+        function refresh() {
+            clear();
+            const favs = Wallpapers.favorites;
+            let data = [];
+            for (let i = 0; i < favs.length; i++) {
+                const path = favs[i];
+                const name = path.split('/').pop();
+                data.push({ "filePath": path, "fileName": name });
+            }
+
+            // Apply sorting
+            data.sort((a, b) => {
+                if (mainSelector.sortMode === "name_asc") return a.fileName.localeCompare(b.fileName);
+                if (mainSelector.sortMode === "name_desc") return b.fileName.localeCompare(a.fileName);
+                return 0;
+            });
+
+            for (let item of data) append(item);
+        }
+        Component.onCompleted: refresh()
+    }
+    
+    Connections {
+        target: Wallpapers
+        function onFavoritesChanged() { globalFavModel.refresh(); }
+    }
+
+
     function refreshCustomFolders() {
-        customFoldersModel.clear();
+        globalCustomFoldersModel.clear();
         const folders = Config.options.appearance.background.customFolders || [];
         for (let i = 0; i < folders.length; i++) {
             const path = folders[i];
             const name = path.split('/').pop() || path;
-            customFoldersModel.append({ "name": name, "path": path });
+            globalCustomFoldersModel.append({ "name": name, "path": path });
         }
     }
 
     Component.onCompleted: {
         refreshCustomFolders();
-        switchMode("fav");
+        applySorting();
     }
 
     Connections {
         target: Wallpapers
         function onCustomFoldersChanged() { mainSelector.refreshCustomFolders(); }
+    }
+
+    // NA-ive collection is fully local after fetch, so search = local filename filter
+    ListModel {
+        id: globalNaiveFilteredModel
+        function refresh() {
+            clear();
+            const q = mainSelector.naiveSearch.trim().toLowerCase();
+            for (let i = 0; i < NaIveWallpaperService.results.count; i++) {
+                const item = NaIveWallpaperService.results.get(i);
+                if (q === "" || (item.filename || "").toLowerCase().indexOf(q) !== -1)
+                    append(item);
+            }
+        }
+    }
+
+    onNaiveSearchChanged: globalNaiveFilteredModel.refresh()
+
+    Connections {
+        target: NaIveWallpaperService
+        function onFetchFinished() { globalNaiveFilteredModel.refresh(); }
     }
 
     // Responsive sizing
@@ -56,30 +214,42 @@ Item {
     implicitHeight: height
     
     focus: true
-    Keys.onEscapePressed: close()
-    Keys.onReturnPressed: {
-        if (selectedWallpaper) {
-            let p = selectedWallpaper.path || selectedWallpaper.fileUrl || selectedWallpaper.url || "";
-            if (p !== "") Wallpapers.select(p);
-        }
-    }
-    Keys.onEnterPressed: {
-        if (selectedWallpaper) {
-            let p = selectedWallpaper.path || selectedWallpaper.fileUrl || selectedWallpaper.url || "";
-            if (p !== "") Wallpapers.select(p);
-        }
-    }
 
     signal closed()
     
     property bool favMode: false
-    property bool wallhavenMode: false
-    property bool naiveMode: false
+    property bool onlineMode: false
+    property int onlineProviderIndex: 0 // 0 = Wallhaven, 1 = NA-ive
+    readonly property bool wallhavenMode: mainSelector.onlineMode && mainSelector.onlineProviderIndex === 0
+    readonly property bool naiveMode: mainSelector.onlineMode && mainSelector.onlineProviderIndex === 1
     property bool liveMode: false
+
+    // Live wallpaper backend tab: 0 = mpvpaper (Video), 1 = Wallpaper Engine
+    property int liveBackendIndex: 0
+    readonly property bool showBackendTabs: MpvpaperService.isInstalled && WallpaperEngineService.isInstalled
+    readonly property bool inVideoMode: liveMode && liveBackendIndex === 0
     
     // Selection state for right sidebar
     property var selectedWallpaper: null
-    property bool showDetails: liveMode || selectedWallpaper !== null
+    property bool showDetails: (liveMode && liveBackendIndex === 1) || (!liveMode && selectedWallpaper !== null)
+    property bool sidebarExpanded: true
+
+    // Popup state management
+    property alias targetPopupVisible: targetPopup.visible
+    property alias sortPopupVisible: sortPopup.visible
+    property alias weSettingsPopupVisible: weSettingsPopup.visible
+    property alias mpvSettingsPopupVisible: mpvSettingsPopup.visible
+
+    function toggleTargetPopup() { targetPopup.visible = !targetPopup.visible }
+    function toggleSortPopup() { sortPopup.visible = !sortPopup.visible }
+    function toggleWeSettingsPopup() { 
+        weSettingsPopup.visible = !weSettingsPopup.visible;
+        if (weSettingsPopup.visible) mpvSettingsPopup.visible = false;
+    }
+    function toggleMpvSettingsPopup() { 
+        mpvSettingsPopup.visible = !mpvSettingsPopup.visible;
+        if (mpvSettingsPopup.visible) weSettingsPopup.visible = false;
+    }
     
     // Independent search states
     property string localSearch: ""
@@ -90,6 +260,10 @@ Item {
     // Sorting state
     property string sortMode: "name_asc" // name_asc, name_desc
     
+    // Lockscreen sync state (single source of truth: Config.options.lock.useSeparateWallpaper)
+    readonly property bool lockSyncEnabled: Config.ready ? (Config.options.lock ? !Config.options.lock.useSeparateWallpaper : false) : false
+    readonly property bool lockSelectionDisabled: GlobalStates.wallpaperSelectorTarget === "lock" && mainSelector.lockSyncEnabled
+    
     // Internal lock to prevent recursion during switching
     property bool _switchingMode: false
 
@@ -97,7 +271,7 @@ Item {
         if (wallhavenMode || naiveMode) return;
 
         if (favMode) {
-            favModel.refresh();
+            globalFavModel.refresh();
             return;
         }
 
@@ -106,10 +280,12 @@ Item {
             Wallpapers.sortField = FolderListModel.Name;
             Wallpapers.sortReversed = false;
             WallpaperEngineService.sortReversed = false;
+            MpvpaperService.sortReversed = false;
         } else if (sortMode === "name_desc") {
             Wallpapers.sortField = FolderListModel.Name;
             Wallpapers.sortReversed = true;
             WallpaperEngineService.sortReversed = true;
+            MpvpaperService.sortReversed = true;
         }
     }
 
@@ -120,14 +296,14 @@ Item {
         _switchingMode = true;
         
         // Save current search state
-        if (wallhavenMode) wallhavenSearch = headerSearch.text;
-        else if (naiveMode) naiveSearch = headerSearch.text;
-        else if (liveMode) liveSearch = headerSearch.text;
-        else localSearch = headerSearch.text;
+        if (onlineMode) {
+            if (onlineProviderIndex === 0) wallhavenSearch = searchFilter;
+            else naiveSearch = searchFilter;
+        } else if (liveMode) liveSearch = searchFilter;
+        else localSearch = searchFilter;
         
         // Update modes
-        wallhavenMode = (mode === "wallhaven");
-        naiveMode = (mode === "naive");
+        onlineMode = (mode === "online");
         favMode = (mode === "fav");
         liveMode = (mode === "live");
         
@@ -135,19 +311,30 @@ Item {
         selectedWallpaper = null;
         
         // Restore search state
-        if (wallhavenMode) {
-            headerSearch.text = wallhavenSearch;
-            // Only fetch defaults if no cached results exist yet
-            if (headerSearch.text === "" && WallhavenService.results.count === 0) WallhavenService.search("");
-        } else if (naiveMode) {
-            headerSearch.text = naiveSearch;
-            if (NaIveWallpaperService.results.count === 0) NaIveWallpaperService.fetch();
+        if (onlineMode) {
+            if (onlineProviderIndex === 0) {
+                searchFilter = wallhavenSearch;
+                // If empty, fetch defaults
+                if (searchFilter === "") WallhavenService.search("");
+            } else {
+                searchFilter = naiveSearch;
+                NaIveWallpaperService.fetch();
+                globalNaiveFilteredModel.refresh();
+            }
         } else if (liveMode) {
-            headerSearch.text = liveSearch;
-            WallpaperEngineService.searchQuery = liveSearch;
-            if (WallpaperEngineService.allResults.count === 0) WallpaperEngineService.fetch();
+            // Resolve to an available backend
+            if (liveBackendIndex === 0 && !MpvpaperService.isInstalled) liveBackendIndex = 1;
+            else if (liveBackendIndex === 1 && !WallpaperEngineService.isInstalled) liveBackendIndex = 0;
+            searchFilter = liveSearch;
+            if (liveBackendIndex === 0) {
+                MpvpaperService.searchQuery = liveSearch;
+                MpvpaperService.fetch();
+            } else {
+                WallpaperEngineService.searchQuery = liveSearch;
+                WallpaperEngineService.fetch();
+            }
         } else {
-            headerSearch.text = localSearch;
+            searchFilter = localSearch;
             if (!favMode && !liveMode) {
                 Wallpapers.searchQuery = localSearch;
             }
@@ -157,15 +344,32 @@ Item {
         _switchingMode = false;
     }
 
-    property alias searchFilter: headerSearch.text
-    
-    Timer {
-        id: localFilterDebounce
-        interval: 80
-        repeat: false
-        onTriggered: localRecursiveModel.refresh()
+    function switchOnlineProvider(index) {
+        if (onlineMode && index === onlineProviderIndex) return;
+        _switchingMode = true;
+        // Save current search state of the active provider
+        if (onlineMode) {
+            if (onlineProviderIndex === 0) wallhavenSearch = searchFilter;
+            else naiveSearch = searchFilter;
+        }
+        onlineProviderIndex = index;
+        onlineMode = true;
+        selectedWallpaper = null;
+        // Restore + fetch for the new provider
+        if (onlineProviderIndex === 0) {
+            searchFilter = wallhavenSearch;
+            if (searchFilter === "") WallhavenService.search("");
+        } else {
+            searchFilter = naiveSearch;
+            NaIveWallpaperService.fetch();
+            globalNaiveFilteredModel.refresh();
+        }
+        applySorting();
+        _switchingMode = false;
     }
 
+    property alias searchFilter: headerComponent.searchFilterText
+    
     onSearchFilterChanged: {
         if (_switchingMode) return;
         
@@ -177,15 +381,15 @@ Item {
         } else if (naiveMode) {
             // ...
         } else if (liveMode) {
-            WallpaperEngineService.searchQuery = searchFilter
+            if (liveBackendIndex === 0) MpvpaperService.searchQuery = searchFilter
+            else WallpaperEngineService.searchQuery = searchFilter
         } else {
             Wallpapers.searchQuery = searchFilter
-            localFilterDebounce.restart()
         }
     }
 
     onSelectedWallpaperChanged: {
-        if (selectedWallpaper && mainSelector.liveMode) {
+        if (selectedWallpaper && mainSelector.liveMode && !mainSelector.inVideoMode) {
             WallpaperEngineService.fetchProperties(selectedWallpaper.folder, selectedWallpaper.id);
         }
     }
@@ -193,22 +397,88 @@ Item {
     function close() {
         Wallpapers.searchQuery = "";
         WallpaperEngineService.searchQuery = "";
+        MpvpaperService.searchQuery = "";
         localSearch = "";
         wallhavenSearch = "";
         naiveSearch = "";
         liveSearch = "";
-        // Keep Wallhaven & NaIve results cached for instant reopen
+        WallhavenService.results.clear();
+        NaIveWallpaperService.results.clear();
+        globalNaiveFilteredModel.clear();
         mainSelector.closed()
     }
     function selectWallpaper(path) {
-        // Stop Wallpaper Engine if switching to static on desktop
+        // Lockscreen wallpaper selection is disabled while it is synced to the desktop wallpaper
+        if (mainSelector.lockSelectionDisabled) return;
+
+        // Stop live wallpaper backends if switching to static on desktop
         if (GlobalStates.wallpaperSelectorTarget === "desktop") {
             WallpaperEngineService.stop();
+            MpvpaperService.stop();
             Wallpapers.select(path)
         } else {
             Wallpapers.selectForLockscreen(path)
         }
         mainSelector.close()
+    }
+
+    function switchLiveBackend(index) {
+        if (index === liveBackendIndex) return;
+        liveBackendIndex = index;
+        selectedWallpaper = null;
+        if (index === 0) {
+            MpvpaperService.searchQuery = searchFilter;
+            MpvpaperService.fetch();
+        } else {
+            WallpaperEngineService.searchQuery = searchFilter;
+            WallpaperEngineService.fetch();
+        }
+    }
+
+    property bool _randIsLock: false
+
+    function triggerRandomWallpaper() {
+        if (mainSelector.wallhavenMode || mainSelector.naiveMode || mainSelector.liveMode) return;
+        if (mainSelector.lockSelectionDisabled) return;
+        const isLock = GlobalStates.wallpaperSelectorTarget === "lock";
+        if (mainSelector.favMode) {
+            if (isLock) {
+                const favs = Wallpapers.favorites.filter(p => {
+                    const s = p.toLowerCase();
+                    const isImg = s.endsWith(".jpg") || s.endsWith(".jpeg") || s.endsWith(".png") || s.endsWith(".webp") || s.endsWith(".avif");
+                    const isWE = s.includes("431960");
+                    return isImg && !isWE;
+                });
+                if (favs.length > 0) {
+                    const idx = Math.floor(Math.random() * favs.length);
+                    Wallpapers.selectForLockscreen(favs[idx]);
+                    mainSelector.close();
+                }
+            } else {
+                if (Wallpapers.selectRandomFavorite()) mainSelector.close();
+            }
+        } else if (Wallpapers.directory) {
+            var d = Wallpapers.directory.toString();
+            if (d.startsWith("file://")) d = d.substring(7);
+            mainSelector._randIsLock = isLock;
+            randProc.command = ["bash", "-c", `find "${d}" -maxdepth 1 -type f \\( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.avif" \\) | shuf -n 1`];
+            randProc.running = true;
+        }
+    }
+
+    Process {
+        id: randProc
+        command: ["true"]
+        running: false
+        stdout: StdioCollector { id: randOut }
+        onExited: {
+            var result = randOut.text.trim();
+            if (result) {
+                if (mainSelector._randIsLock) Wallpapers.selectForLockscreen(result);
+                else Wallpapers.select(result);
+                mainSelector.close();
+            }
+        }
     }
 
     Connections {
@@ -229,13 +499,17 @@ Item {
     }
 
     // ── Main UI Frame ──
+    StyledRectangularShadow {
+        target: bgContainer
+        radius: bgContainer.radius
+        color: Functions.ColorUtils.applyAlpha(Appearance.colors.colShadow, 0.2)
+    }
+
     Rectangle {
         id: bgContainer
         anchors.fill: parent
         color: Appearance.colors.colLayer0
         radius: 32 * Appearance.effectiveScale
-        border.width: Math.max(1, 1 * Appearance.effectiveScale)
-        border.color: Appearance.colors.colOutlineVariant
         clip: true
 
         TapHandler {}
@@ -243,242 +517,21 @@ Item {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 12 * Appearance.effectiveScale
-            spacing: 0
+            spacing: 12 * Appearance.effectiveScale
 
             // ── Header ──
-            Item {
-                id: headerItem
+            WallSelHeader {
+                id: headerComponent
+                mainSelector: mainSelector
+                // Content area starts after the nav rail + row spacing
+                contentLeftInset: sidebarComponent.width + 12 * Appearance.effectiveScale
+                onSearchArrowPressed: {
+                    focusStealer.forceActiveFocus();
+                    headerComponent.defocusSearch();
+                    gridComponent.focusGrid();
+                }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 64 * Appearance.effectiveScale
-                
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 20 * Appearance.effectiveScale
-                    anchors.rightMargin: 12 * Appearance.effectiveScale
-                    spacing: 20 * Appearance.effectiveScale
-
-                    StyledText {
-                        text: (GlobalStates.wallpaperSelectorTarget === "desktop" ? "Desktop Wallpaper" : "Lock Screen Wallpaper")
-                        font.pixelSize: Appearance.font.pixelSize.large
-                        font.weight: Font.DemiBold
-                        color: Appearance.colors.colOnLayer0
-                        Layout.preferredWidth: 200 * Appearance.effectiveScale
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    // Header Search Pill
-                    Rectangle {
-                        Layout.preferredWidth: 360 * Appearance.effectiveScale
-                        Layout.preferredHeight: 44 * Appearance.effectiveScale
-                        radius: 22 * Appearance.effectiveScale
-                        color: Appearance.colors.colLayer1
-                        Layout.alignment: Qt.AlignVCenter
-                        
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 16 * Appearance.effectiveScale
-                            spacing: 12 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                text: "search"; iconSize: 22 * Appearance.effectiveScale; color: Appearance.colors.colSubtext
-                            }
-                            StyledTextInput {
-                                id: headerSearch
-                                Layout.fillWidth: true
-                                Layout.rightMargin: 16 * Appearance.effectiveScale
-                                inputRadius: 0
-                                backgroundColor: "transparent"
-                                borderInactiveWidth: 0
-                                showActiveBorder: false
-                                placeholder: mainSelector.wallhavenMode ? "Search Wallhaven..." : (mainSelector.naiveMode ? "Search NA-ive Walls..." : "Search wallpapers...")
-                                leftMargin: 0
-                                rightMargin: 0
-                                font.pixelSize: Appearance.font.pixelSize.normal
-                                
-                                onTextChanged: {
-                                    if (mainSelector._switchingMode) return;
-                                    
-                                    if (mainSelector.wallhavenMode) mainSelector.wallhavenSearch = text;
-                                    else if (mainSelector.naiveMode) mainSelector.naiveSearch = text;
-                                    else if (mainSelector.liveMode) mainSelector.liveSearch = text;
-                                    else mainSelector.localSearch = text;
-
-                                    if (mainSelector.liveMode) {
-                                        WallpaperEngineService.searchQuery = text;
-                                    } else if (!mainSelector.wallhavenMode && !mainSelector.naiveMode) {
-                                        Wallpapers.searchQuery = text
-                                    } else if (text === "" && mainSelector.wallhavenMode) {
-                                        WallhavenService.search("");
-                                    }
-                                }
-                                
-                                onAccepted: {
-                                    if (mainSelector.wallhavenMode) {
-                                        if (text.startsWith("wallhaven-")) {
-                                            const id = text.substring(10).trim();
-                                            WallhavenService.search(id, true);
-                                        } else {
-                                            WallhavenService.search(text);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Sorting Button
-                    Item {
-                        id: sortBtnContainer
-                        Layout.preferredWidth: 44 * Appearance.effectiveScale
-                        Layout.preferredHeight: 44 * Appearance.effectiveScale
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.leftMargin: -12 * Appearance.effectiveScale 
-                        visible: !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.liveMode
-
-                        RippleButton {
-                            id: sortBtn
-                            anchors.fill: parent
-                            buttonRadius: 8 * Appearance.effectiveScale 
-                            colBackground: "transparent"
-                            onClicked: sortPopup.visible = !sortPopup.visible
-                            
-                            MaterialShapeWrappedMaterialSymbol {
-                                anchors.centerIn: parent
-                                implicitSize: 42 * Appearance.effectiveScale
-                                shapeString: "Sunny"
-                                color: Appearance.colors.colSecondary
-                                colSymbol: Appearance.colors.colOnSecondary
-                                text: "sort_by_alpha"
-                                iconSize: 20 * Appearance.effectiveScale
-                                rotation: sortPopup.visible ? 45 : 0
-                            }
-                            StyledToolTip { text: "Sort Options" }
-                        }
-                    }
-
-                    // Random Wallpaper Button
-                    Item {
-                        id: randBtnContainer
-                        Layout.preferredWidth: 44 * Appearance.effectiveScale
-                        Layout.preferredHeight: 44 * Appearance.effectiveScale
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.leftMargin: -12 * Appearance.effectiveScale
-                        visible: !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.liveMode
-
-                        RippleButton {
-                            id: randBtn
-                            anchors.fill: parent
-                            buttonRadius: 8 * Appearance.effectiveScale
-                            colBackground: "transparent"
-                            onClicked: {
-                                if (mainSelector.favMode) {
-                                    if (Wallpapers.selectRandomFavorite())
-                                        mainSelector.close();
-                                } else {
-                                    const pool = Wallpapers.recursiveWallpapers.filter(it => !it.isVideo);
-                                    if (pool.length > 0) {
-                                        const picked = pool[Math.floor(Math.random() * pool.length)].fullPath;
-                                        Wallpapers.select(picked);
-                                        mainSelector.close();
-                                    } else if (Wallpapers.folderModel && Wallpapers.folderModel.count > 0) {
-                                        const idx = Math.floor(Math.random() * Wallpapers.folderModel.count);
-                                        const fp = Wallpapers.folderModel.get(idx, "filePath") || Wallpapers.folderModel.get(idx, "fileUrl");
-                                        if (fp) {
-                                            Wallpapers.select(fp);
-                                            mainSelector.close();
-                                        }
-                                    }
-                                }
-                            }
-
-                            MaterialShapeWrappedMaterialSymbol {
-                                anchors.centerIn: parent
-                                implicitSize: 42 * Appearance.effectiveScale
-                                shapeString: "Pentagon"
-                                color: Appearance.colors.colTertiary
-                                colSymbol: Appearance.colors.colOnTertiary
-                                text: "shuffle"
-                                iconSize: 20 * Appearance.effectiveScale
-                            }
-                            StyledToolTip { text: "Random Wallpaper" }
-                        }
-                    }
-
-                    // Random Favourite Button
-                    Item {
-                        id: randFavBtnContainer
-                        Layout.preferredWidth: 44 * Appearance.effectiveScale
-                        Layout.preferredHeight: 44 * Appearance.effectiveScale
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.leftMargin: -12 * Appearance.effectiveScale
-                        visible: !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.liveMode
-                        enabled: Wallpapers.favorites.length > 0
-                        opacity: enabled ? 1.0 : 0.4
-
-                        RippleButton {
-                            id: randFavBtn
-                            anchors.fill: parent
-                            buttonRadius: 8 * Appearance.effectiveScale
-                            colBackground: "transparent"
-                            onClicked: {
-                                if (Wallpapers.selectRandomFavorite()) {
-                                    mainSelector.close();
-                                }
-                            }
-
-                            MaterialShapeWrappedMaterialSymbol {
-                                anchors.centerIn: parent
-                                implicitSize: 42 * Appearance.effectiveScale
-                                shapeString: "Squircle"
-                                color: Appearance.colors.colPrimary
-                                colSymbol: Appearance.colors.colOnPrimary
-                                text: "favorite"
-                                iconSize: 20 * Appearance.effectiveScale
-                            }
-                            StyledToolTip { text: "Random Favourite Wallpaper" }
-                        }
-                    }
-
-                    // Global Wallpaper Engine Settings Button
-                    Item {
-                        id: weSettingsBtnContainer
-                        Layout.preferredWidth: 44 * Appearance.effectiveScale
-                        Layout.preferredHeight: 44 * Appearance.effectiveScale
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.leftMargin: -12 * Appearance.effectiveScale 
-                        visible: mainSelector.liveMode
-
-                        RippleButton {
-                            id: weSettingsBtn
-                            anchors.fill: parent
-                            buttonRadius: 8 * Appearance.effectiveScale 
-                            colBackground: "transparent"
-                            onClicked: weSettingsPopup.visible = !weSettingsPopup.visible
-                            
-                            MaterialShapeWrappedMaterialSymbol {
-                                anchors.centerIn: parent
-                                implicitSize: 42 * Appearance.effectiveScale
-                                shapeString: "Sunny"
-                                color: Appearance.colors.colSecondary
-                                colSymbol: Appearance.colors.colOnSecondary
-                                text: "settings"
-                                iconSize: 20 * Appearance.effectiveScale
-                                rotation: weSettingsPopup.visible ? 45 : 0
-                            }
-                            StyledToolTip { text: "Global Engine Settings" }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    RippleButton {
-                        implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale
-                        colBackground: "transparent"
-                        onClicked: mainSelector.close()
-                        MaterialSymbol { anchors.centerIn: parent; text: "close"; iconSize: 22 * Appearance.effectiveScale; color: Appearance.colors.colSubtext }
-                    }
-                }
             }
 
             // ── Main Body ──
@@ -489,903 +542,106 @@ Item {
                 anchors.margins: 4 * Appearance.effectiveScale
 
                 // Left Sidebar (Navigation)
-                Item {
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 240 * Appearance.effectiveScale
-                    
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 4 * Appearance.effectiveScale
-                        spacing: 8 * Appearance.effectiveScale
-
-                        ScrollView {
-                            id: sidebarScroll
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            ScrollBar.vertical: StyledScrollBar {}
-
-                            Column {
-                                width: sidebarScroll.availableWidth
-                                spacing: 4 * Appearance.effectiveScale
-
-                                // --- Live Wallpaper (Engine) ---
-                                RippleButton {
-                                    id: liveSideBtn
-                                    width: parent.width
-                                    implicitHeight: 52 * Appearance.effectiveScale
-                                    buttonRadius: 16 * Appearance.effectiveScale
-                                    toggled: mainSelector.liveMode
-                                    enabled: GlobalStates.wallpaperSelectorTarget === "desktop" && WallpaperEngineService.isInstalled && !GameMode.active
-                                    opacity: enabled ? 1 : 0.4
-                                    
-                                    colBackground: toggled ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
-                                    colBackgroundHover: toggled ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
-                                    
-                                    onClicked: mainSelector.switchMode("live")
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                        MaterialSymbol { 
-                                            text: "movie"; iconSize: 22 * Appearance.effectiveScale
-                                            color: liveSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
-                                        }
-                                        StyledText { 
-                                            text: "Live Wallpaper"; Layout.fillWidth: true; 
-                                            font.weight: liveSideBtn.toggled ? Font.DemiBold : Font.Normal
-                                            color: liveSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer0
-                                        }
-                                    }
-                                    
-                                    StyledToolTip {
-                                        text: {
-                                            if (GameMode.active) return "Live wallpapers cannot be changed while Game Mode is active";
-                                            if (!WallpaperEngineService.isInstalled) return "linux-wallpaperengine not found";
-                                            if (GlobalStates.wallpaperSelectorTarget !== "desktop") return "Live wallpapers only supported on desktop";
-                                            return "Browse Wallpaper Engine collection";
-                                        }
-                                    }
-                                }
-
-                                // --- Top Special Button (Wallhaven - Online) ---
-                                RippleButton {
-                                    id: wallhavenSideBtn
-                                    width: parent.width
-                                    implicitHeight: 52 * Appearance.effectiveScale
-                                    buttonRadius: 16 * Appearance.effectiveScale
-                                    toggled: mainSelector.wallhavenMode
-                                    colBackground: toggled ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
-                                    colBackgroundHover: toggled ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
-                                    
-                                    onClicked: mainSelector.switchMode("wallhaven")
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                        MaterialSymbol { 
-                                            text: "travel_explore"; iconSize: 22 * Appearance.effectiveScale
-                                            color: wallhavenSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
-                                        }
-                                        StyledText { 
-                                            text: "Wallhaven"; Layout.fillWidth: true; 
-                                            font.weight: wallhavenSideBtn.toggled ? Font.DemiBold : Font.Normal
-                                            color: wallhavenSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer0
-                                        }
-                                    }
-                                    StyledToolTip { text: "Search and download from Wallhaven.cc" }
-                                }
-
-                                // --- NA-ive Walls Collection Button ---
-                                RippleButton {
-                                    id: naiveSideBtn
-                                    width: parent.width
-                                    implicitHeight: 52 * Appearance.effectiveScale
-                                    buttonRadius: 16 * Appearance.effectiveScale
-                                    toggled: mainSelector.naiveMode
-                                    colBackground: toggled ? Appearance.colors.colPrimary : Appearance.colors.colLayer1
-                                    colBackgroundHover: toggled ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
-                                    
-                                    onClicked: mainSelector.switchMode("naive")
-
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                        MaterialSymbol { 
-                                            text: "collections"; iconSize: 22 * Appearance.effectiveScale
-                                            color: naiveSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
-                                        }
-                                        StyledText { 
-                                            text: "NA-ive Walls"; Layout.fillWidth: true; 
-                                            font.weight: naiveSideBtn.toggled ? Font.DemiBold : Font.Normal
-                                            color: naiveSideBtn.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer0
-                                        }
-                                    }
-                                    StyledToolTip { text: "Browse the curated NA-ive wallpaper collection" }
-                                }
-
-                                Item { width: parent.width; height: 12 * Appearance.effectiveScale } // Gap separator
-
-                                // --- Favourites (Now at the top of local) ---
-                                RippleButton {
-                                    id: favSideBtn
-                                    width: parent.width
-                                    implicitHeight: 52 * Appearance.effectiveScale
-                                    buttonRadius: 26 * Appearance.effectiveScale
-                                    toggled: mainSelector.favMode
-                                    colBackground: "transparent"
-                                    colBackgroundToggled: Appearance.m3colors.m3primaryContainer
-                                    
-                                    onClicked: mainSelector.switchMode("fav")
-                                    
-                                    RowLayout {
-                                        anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                        MaterialSymbol { 
-                                            text: "favorite"; iconSize: 22 * Appearance.effectiveScale
-                                            color: favSideBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                        }
-                                        StyledText { 
-                                            text: "Favourites"; Layout.fillWidth: true; 
-                                            font.weight: favSideBtn.toggled ? Font.DemiBold : Font.Normal
-                                            color: favSideBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                        }
-                                    }
-                                    StyledToolTip { text: "View your favorite wallpapers" }
-                                }
-
-                                // --- Local Group (Standard Folders) ---
-                                Repeater {
-                                    model: [
-                                        { icon: "wallpaper", name: "Wallpapers", path: Directories.home + "/Pictures/wallpapers" }
-                                    ]
-                                    delegate: RippleButton {
-                                        id: folderBtn
-                                        width: parent.width
-                                        implicitHeight: 52 * Appearance.effectiveScale
-                                        buttonRadius: 26 * Appearance.effectiveScale
-
-                                        readonly property bool isActive: !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.favMode && !mainSelector.liveMode && mainSelector.normalizePath(Wallpapers.directory) === mainSelector.normalizePath(modelData.path)
-
-                                        toggled: isActive
-
-                                        colBackground: "transparent"
-                                        colBackgroundToggled: Appearance.m3colors.m3primaryContainer
-                                        
-                                        onClicked: {
-                                            mainSelector.switchMode("local");
-                                            Wallpapers.directory = "file://" + mainSelector.normalizePath(modelData.path);
-                                        }
-                                        
-                                        RowLayout {
-                                            anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                            MaterialSymbol { 
-                                                text: modelData.icon; iconSize: 22 * Appearance.effectiveScale
-                                                color: folderBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                            }
-                                            StyledText { 
-                                                text: modelData.name; Layout.fillWidth: true; 
-                                                font.weight: folderBtn.toggled ? Font.DemiBold : Font.Normal
-                                                color: folderBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                            }
-                                        }
-                                        StyledToolTip { text: "Browse wallpapers in " + modelData.name }
-                                    }
-                                }
-
-                                // --- Custom Folders ---
-                                Repeater {
-                                    model: customFoldersModel
-                                    delegate: RippleButton {
-                                        id: customFolderBtn
-                                        width: parent.width
-                                        implicitHeight: 52 * Appearance.effectiveScale
-                                        buttonRadius: 26 * Appearance.effectiveScale
-                                        
-                                        readonly property bool isActive: !mainSelector.wallhavenMode && !mainSelector.naiveMode && !mainSelector.favMode && !mainSelector.liveMode && mainSelector.normalizePath(Wallpapers.directory) === mainSelector.normalizePath(model.path)
-                                        
-                                        toggled: isActive
-                                        colBackground: "transparent"
-                                        colBackgroundToggled: Appearance.m3colors.m3primaryContainer
-                                        
-                                        onClicked: {
-                                            mainSelector.switchMode("local");
-                                            Wallpapers.directory = "file://" + mainSelector.normalizePath(model.path);
-                                        }
-                                        
-                                        RowLayout {
-                                            anchors.fill: parent; anchors.leftMargin: 20 * Appearance.effectiveScale; anchors.rightMargin: 8 * Appearance.effectiveScale; spacing: 16 * Appearance.effectiveScale
-                                            MaterialSymbol { 
-                                                text: "folder"; iconSize: 22 * Appearance.effectiveScale
-                                                color: customFolderBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                            }
-                                            StyledText { 
-                                                text: model.name; Layout.fillWidth: true; elide: Text.ElideRight
-                                                font.weight: customFolderBtn.toggled ? Font.DemiBold : Font.Normal
-                                                color: customFolderBtn.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
-                                            }
-                                            
-                                            RippleButton {
-                                                visible: customFolderBtn.hovered || customFolderBtn.toggled
-                                                implicitWidth: 32 * Appearance.effectiveScale; implicitHeight: 32 * Appearance.effectiveScale; buttonRadius: 16 * Appearance.effectiveScale
-                                                colBackground: "transparent"
-                                                onClicked: {
-                                                    let current = (Config.options.appearance.background.customFolders || []).slice();
-                                                    const idx = current.indexOf(model.path);
-                                                    if (idx !== -1) {
-                                                        current.splice(idx, 1);
-                                                        Config.options.appearance.background.customFolders = current;
-                                                        mainSelector.refreshCustomFolders();
-                                                    }
-                                                }
-                                                MaterialSymbol { anchors.centerIn: parent; text: "delete"; iconSize: 18 * Appearance.effectiveScale; color: Appearance.m3colors.m3error }
-                                            }
-                                        }
-                                        StyledToolTip { text: Functions.FileUtils.shortenHomePath(model.path) }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Mode Switcher (Sticky at bottom)
-                        Row {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 48 * Appearance.effectiveScale
-                            spacing: 4 * Appearance.effectiveScale
-                            SegmentedButton {
-                                width: (parent.width - (4 * Appearance.effectiveScale)) / 2; height: parent.height
-                                buttonText: "Desktop"; isHighlighted: GlobalStates.wallpaperSelectorTarget === "desktop"
-                                colInactive: Appearance.colors.colLayer2; colActive: Appearance.m3colors.m3primary
-                                onClicked: GlobalStates.wallpaperSelectorTarget = "desktop"
-                            }
-                            SegmentedButton {
-                                width: (parent.width - (4 * Appearance.effectiveScale)) / 2; height: parent.height
-                                buttonText: "Lock"; isHighlighted: GlobalStates.wallpaperSelectorTarget === "lock"
-                                enabled: Config.ready && (Config.options.lock ? Config.options.lock.useSeparateWallpaper : true)
-                                opacity: enabled ? 1 : 0.4; colInactive: Appearance.colors.colLayer2; colActive: Appearance.m3colors.m3primary
-                                onClicked: GlobalStates.wallpaperSelectorTarget = "lock"
-                            }
-                        }
-                    }
+                WallSelSidebar {
+                    id: sidebarComponent
+                    mainSelector: mainSelector
+                    customFoldersModel: globalCustomFoldersModel
                 }
 
                 // Grid Island
-                Rectangle {
+                WallSelGridIsland {
+                    id: gridComponent
+                    mainSelector: mainSelector
+                    naiveFilteredModel: globalNaiveFilteredModel
+                    favModel: globalFavModel
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: Appearance.colors.colLayer1
-                    radius: 28 * Appearance.effectiveScale
-                    clip: true
-                    opacity: 0.98
-
-                    GridView {
-                        id: grid
-                        anchors.fill: parent
-                        anchors.margins: 20 * Appearance.effectiveScale
-                        cellWidth: width / (mainSelector.showDetails ? 3 : 4)
-                        cellHeight: cellWidth * 9/16 + (40 * Appearance.effectiveScale)
-                        clip: true; interactive: true
-                        
-                        // Memory optimization: Load only what's necessary (about 1.5 extra screen heights)
-                        cacheBuffer: Math.max(0, height * 1.5)
-                        
-                        model: {
-                            if (mainSelector.wallhavenMode) return WallhavenService.results;
-                            if (mainSelector.naiveMode) return NaIveWallpaperService.results;
-                            if (mainSelector.favMode) return favModel;
-                            if (mainSelector.liveMode) return WallpaperEngineService.results;
-                            return localRecursiveModel.count > 0 ? localRecursiveModel : Wallpapers.folderModel;
-                        }
-
-                        Connections {
-                            target: WallpaperEngineService
-                            function onLoadingChanged() {
-                                if (!WallpaperEngineService.loading) {
-                                    // Force a tiny refresh if needed, though results is a ListModel
-                                    // so GridView should handle it.
-                                }
-                            }
-                        }
-                    
-                        onContentYChanged: {
-                            if (mainSelector.wallhavenMode && !WallhavenService.loading && contentY > contentHeight - height - (400 * Appearance.effectiveScale)) {
-                                if (WallhavenService.results.count < WallhavenService.totalResults) {
-                                    WallhavenService.search(WallhavenService.lastQuery, false, WallhavenService.currentPage + 1);
-                                }
-                            }
-                        }
-
-                        footer: Item {
-                            width: grid.width; height: 80 * Appearance.effectiveScale
-                            visible: (mainSelector.wallhavenMode && WallhavenService.loading && grid.count > 0) || (mainSelector.naiveMode && NaIveWallpaperService.loading && grid.count > 0)
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 12 * Appearance.effectiveScale
-                                MaterialSymbol {
-                                    text: "progress_activity"; iconSize: 24 * Appearance.effectiveScale; color: Appearance.colors.colPrimary
-                                    RotationAnimation on rotation { from: 0; to: 360; duration: 1000; loops: Animation.Infinite; running: parent.visible }
-                                }
-                                StyledText { text: "Loading more..."; color: Appearance.colors.colSubtext }
-                            }
-                        }
-
-                        ListModel {
-                            id: favModel
-                            function refresh() {
-                                clear();
-                                const favs = Wallpapers.favorites;
-                                let data = [];
-                                for (let i = 0; i < favs.length; i++) {
-                                    const path = favs[i];
-                                    const name = path.split('/').pop();
-                                    data.push({ "filePath": path, "fileName": name });
-                                }
-
-                                // Apply sorting
-                                data.sort((a, b) => {
-                                    if (mainSelector.sortMode === "name_asc") return a.fileName.localeCompare(b.fileName);
-                                    if (mainSelector.sortMode === "name_desc") return b.fileName.localeCompare(a.fileName);
-                                    return 0;
-                                });
-
-                                for (let item of data) append(item);
-                            }
-                            Component.onCompleted: refresh()
-                        }
-
-                        ListModel {
-                            id: localRecursiveModel
-                            function refresh() {
-                                clear();
-                                let rawList = Wallpapers.recursiveWallpapers;
-                                let data = [];
-                                let query = mainSelector.localSearch.toLowerCase().trim();
-
-                                if (rawList && rawList.length > 0) {
-                                    for (let i = 0; i < rawList.length; i++) {
-                                        let item = rawList[i];
-                                        let fn = item.fileName;
-                                        let fp = item.fullPath;
-                                        if (query !== "" && !fn.toLowerCase().includes(query)) continue;
-                                        data.push({ "filePath": fp, "fileName": fn, "fullPath": fp });
-                                    }
-                                }
-
-                                if (mainSelector.sortMode === "name_asc") {
-                                    data.sort((a, b) => a.fileName.localeCompare(b.fileName));
-                                } else if (mainSelector.sortMode === "name_desc") {
-                                    data.sort((a, b) => b.fileName.localeCompare(a.fileName));
-                                }
-
-                                for (let item of data) append(item);
-                            }
-                            Component.onCompleted: refresh()
-                        }
-                        
-                        Connections {
-                            target: Wallpapers
-                            function onFavoritesChanged() { favModel.refresh(); }
-                            function onRecursiveWallpapersChanged() { localRecursiveModel.refresh(); }
-                        }
-                        
-                        onVisibleChanged: { if (visible) { favModel.refresh(); localRecursiveModel.refresh(); } }
-                        
-                        delegate: Item {
-                            id: delegateRoot
-                            width: grid.cellWidth; height: grid.cellHeight
-                            
-                            // EXPLICIT PROXY PROPERTIES TO FIX REFERENCE ERRORS
-                            readonly property Item selector: mainSelector.selectorItem
-                            readonly property bool inWallhavenMode: delegateRoot.selector.wallhavenMode
-                            readonly property bool inNaiveMode: delegateRoot.selector.naiveMode
-                            readonly property bool inFavMode: delegateRoot.selector.favMode
-                            readonly property bool inLiveMode: delegateRoot.selector.liveMode
-                            
-                            readonly property string currentFilePath: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) ? (model.full || "") : (delegateRoot.inFavMode ? (model.filePath || "") : (delegateRoot.inLiveMode ? (model.folder || "") : (filePath || "")))
-                            readonly property string currentFileName: delegateRoot.inWallhavenMode ? ("wallhaven-" + (model.id || "")) : (delegateRoot.inNaiveMode ? model.filename : (delegateRoot.inFavMode ? (model.fileName || "") : (delegateRoot.inLiveMode ? (model.title || "") : (fileName || ""))))
-                            readonly property string previewPath: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode || delegateRoot.inLiveMode) ? (model.preview || "") : ("file://" + currentFilePath)
-                            
-                            readonly property bool isSelected: delegateRoot.selector.selectedWallpaper !== null && (delegateRoot.inLiveMode ? delegateRoot.selector.selectedWallpaper.id === model.id : delegateRoot.selector.selectedWallpaper.filePath === currentFilePath)
-                            readonly property bool isCurrentWallpaper: {
-                                if (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) return false;
-                                if (delegateRoot.inLiveMode) {
-                                    let livePath = Config.ready ? Config.options.appearance.background.liveWallpaperPath : "";
-                                    return GlobalStates.wallpaperSelectorTarget === "desktop" && livePath !== "" && mainSelector.normalizePath(livePath) === mainSelector.normalizePath(model.folder);
-                                }
-                                if (!Config.ready || currentFilePath === "") return false;
-                                if (GlobalStates.wallpaperSelectorTarget === "lock") {
-                                    if (!Config.options.lock.useSeparateWallpaper) return false;
-                                    return mainSelector.normalizePath(Config.options.lock.wallpaperPath) === mainSelector.normalizePath("file://" + currentFilePath);
-                                }
-                                return mainSelector.normalizePath(Config.options.appearance.background.wallpaperPath) === mainSelector.normalizePath("file://" + currentFilePath);
-                            }
-                            
-                            readonly property string wallhavenId: {
-                                if (delegateRoot.inWallhavenMode) return model.id || "";
-                                if (delegateRoot.inNaiveMode) return model.wallhaven_id || "";
-                                // Robust detection from local filename (e.g. wallhaven-XXXXX.jpg)
-                                let name = delegateRoot.currentFileName.toLowerCase();
-                                if (name.startsWith("wallhaven-")) {
-                                    let parts = name.split("-");
-                                    if (parts.length > 1) {
-                                        let idWithExt = parts[1];
-                                        return idWithExt.split(".")[0];
-                                    }
-                                }
-                                return "";
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent; anchors.margins: 12 * Appearance.effectiveScale; spacing: 8 * Appearance.effectiveScale
-                                
-                                Item {
-                                    Layout.fillWidth: true; Layout.fillHeight: true
-                                        Rectangle {
-                                            id: imgPlate
-                                            anchors.fill: parent; radius: 10 * Appearance.effectiveScale; color: delegateRoot.inNaiveMode ? (model.color || Appearance.colors.colLayer2) : Appearance.colors.colLayer2
-                                            layer.enabled: true
-                                            layer.effect: OpacityMask {
-                                                maskSource: Rectangle { width: imgPlate.width; height: imgPlate.height; radius: 10 * Appearance.effectiveScale }
-                                            }
-
-                                        HoverHandler { id: imgHover }
-
-                                        ThumbnailImage {
-                                            anchors.fill: parent
-                                            radius: 0
-                                            maxCacheSize: 512
-                                            sourcePath: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode || delegateRoot.inLiveMode) ? "" : currentFilePath
-                                            visible: sourcePath !== ""
-                                        }
-
-                                        Image {
-                                            anchors.fill: parent
-                                            source: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) ? previewPath : ""
-                                            fillMode: Image.PreserveAspectCrop
-                                            sourceSize: Qt.size(400, 225)
-                                            visible: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) && source != ""
-                                            asynchronous: true
-                                            cache: true
-                                        }
-
-                                        AnimatedImage {
-                                            anchors.fill: parent
-                                            source: delegateRoot.inLiveMode ? previewPath : ""
-                                            fillMode: Image.PreserveAspectCrop
-                                            sourceSize: Qt.size(400, 225)
-                                            visible: delegateRoot.inLiveMode && source != ""
-                                            asynchronous: true
-                                            cache: true
-                                            playing: delegateRoot.inLiveMode && (imgHover.hovered || delegateRoot.isSelected)
-                                        }
-
-                                        // Highlight border: selected (live preview) or currently applied wallpaper
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            border.width: (delegateRoot.isSelected ? 3 : 4) * Appearance.effectiveScale
-                                            border.color: Appearance.colors.colPrimary
-                                            radius: 10 * Appearance.effectiveScale
-                                            color: "transparent"
-                                            visible: delegateRoot.isSelected || delegateRoot.isCurrentWallpaper
-                                        }
-                                        
-                                        // Active wallpaper checkmark badge
-                                        Rectangle {
-                                            visible: delegateRoot.isCurrentWallpaper && !delegateRoot.isSelected
-                                            anchors.top: parent.top; anchors.left: parent.left
-                                            anchors.margins: 8 * Appearance.effectiveScale
-                                            width: 28 * Appearance.effectiveScale; height: 28 * Appearance.effectiveScale
-                                            radius: 14 * Appearance.effectiveScale
-                                            color: Appearance.colors.colPrimary
-
-                                            MaterialSymbol {
-                                                anchors.centerIn: parent
-                                                text: "check"
-                                                iconSize: 18 * Appearance.effectiveScale
-                                                color: Appearance.colors.colOnPrimary
-                                                fill: 1
-                                            }
-
-                                            Behavior on opacity { NumberAnimation { duration: 200 } }
-                                            opacity: visible ? 1 : 0
-                                        }
-                                        
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            gradient: Gradient {
-                                                GradientStop { position: 0.0; color: Qt.rgba(0,0,0, 0.0) } 
-                                                GradientStop { position: 0.6; color: Qt.rgba(0,0,0, 0.15) } 
-                                                GradientStop { position: 1.0; color: Qt.rgba(0,0,0, 0.45) } 
-                                            }
-                                        }
-                                        
-                                        Rectangle {
-                                            anchors.fill: parent; color: Appearance.colors.colPrimary; opacity: (mArea.containsMouse || imgHover.hovered) ? 0.15 : 0
-                                            Behavior on opacity { NumberAnimation { duration: 200 } }
-                                        }
-                                        
-                                        MouseArea {
-                                            id: mArea; anchors.fill: parent; hoverEnabled: true
-                                            // Arrow cursor in online modes as requested
-                                            cursorShape: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (delegateRoot.inLiveMode) {
-                                                    delegateRoot.selector.selectedWallpaper = {
-                                                        "id": model.id,
-                                                        "title": model.title,
-                                                        "folder": model.folder,
-                                                        "metadata": model.metadata,
-                                                        "preview": model.preview
-                                                    };
-                                                } else if (!delegateRoot.inWallhavenMode && !delegateRoot.inNaiveMode) {
-                                                    if (currentFilePath !== "") {
-                                                        delegateRoot.selector.selectWallpaper("file://" + currentFilePath)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        
-                                        RowLayout {
-                                            anchors.bottom: parent.bottom; anchors.right: parent.right; anchors.margins: 4 * Appearance.effectiveScale; spacing: 2 * Appearance.effectiveScale
-
-                                            RippleButton {
-                                                id: similarBtn
-                                                visible: delegateRoot.wallhavenId !== ""
-                                                implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale; colBackground: "transparent"
-                                                MaterialSymbol {
-                                                    anchors.centerIn: parent; text: "auto_awesome"; iconSize: 20 * Appearance.effectiveScale; color: "white"
-                                                    fill: parent.hovered ? 1 : 0
-                                                }
-                                                onClicked: {
-                                                    let s = delegateRoot.selector;
-                                                    s.switchMode("wallhaven");
-                                                    s.searchFilter = "wallhaven-" + delegateRoot.wallhavenId;
-                                                    WallhavenService.search(delegateRoot.wallhavenId, true);
-                                                }
-                                                StyledToolTip { text: "Search similar on Wallhaven" }
-                                            }
-
-                                            RippleButton {
-                                                 id: favBtn
-                                                 visible: !delegateRoot.inWallhavenMode && !delegateRoot.inNaiveMode && currentFilePath !== ""
-                                                 implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale; colBackground: "transparent"
-                                                 readonly property bool isFav: currentFilePath !== "" && Wallpapers.isFavorite(currentFilePath)
-                                                 MaterialSymbol {
-                                                     anchors.centerIn: parent; text: "favorite"; iconSize: 20 * Appearance.effectiveScale
-                                                     fill: (favBtn.isFav || favBtn.hovered) ? 1 : 0
-                                                     color: favBtn.isFav ? "#ff4081" : "#FFFFFF"
-                                                     Behavior on color { ColorAnimation { duration: 200 } }
-                                                 }
-                                                 onClicked: Wallpapers.toggleFavorite(currentFilePath)
-                                                 StyledToolTip { text: favBtn.isFav ? "Remove from favorites" : "Add to favorites" }
-                                             }
-
-                                             RippleButton {
-                                                 id: deleteBtn
-                                                 visible: !delegateRoot.inWallhavenMode && !delegateRoot.inNaiveMode && !delegateRoot.inLiveMode && currentFilePath !== ""
-                                                 implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale; colBackground: "transparent"
-                                                 MaterialSymbol {
-                                                     anchors.centerIn: parent; text: "delete"; iconSize: 20 * Appearance.effectiveScale
-                                                     fill: deleteBtn.hovered ? 1 : 0
-                                                     color: deleteBtn.hovered ? "#ff5252" : "#FFFFFF"
-                                                     Behavior on color { ColorAnimation { duration: 200 } }
-                                                 }
-                                                 onClicked: {
-                                                     mainSelector.fileToDeletePath = currentFilePath;
-                                                     mainSelector.fileToDeleteName = currentFileName;
-                                                     mainSelector.confirmDeleteVisible = true;
-                                                 }
-                                                 StyledToolTip { text: "Delete wallpaper" }
-                                             }
-
-                                            RippleButton {
-                                                id: downloadOnlyBtn
-                                                visible: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) && (model.full || "") !== ""
-                                                implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale; colBackground: "transparent"
-                                                MaterialSymbol {
-                                                    anchors.centerIn: parent; text: "download"; iconSize: 20 * Appearance.effectiveScale; color: "white"
-                                                    fill: parent.hovered ? 1 : 0
-                                                }
-                                                onClicked: {
-                                                    if (delegateRoot.inWallhavenMode) {
-                                                        WallhavenService.download(model.full, model.id, model.file_type, false);
-                                                    } else {
-                                                        NaIveWallpaperService.download(model.full, model.filename, false);
-                                                    }
-                                                }
-                                                StyledToolTip { text: "Download to folder" }
-                                            }
-
-                                            RippleButton {
-                                                id: downloadApplyBtn
-                                                visible: (delegateRoot.inWallhavenMode || delegateRoot.inNaiveMode) && (model.full || "") !== ""
-                                                implicitWidth: 36 * Appearance.effectiveScale; implicitHeight: 36 * Appearance.effectiveScale; buttonRadius: 18 * Appearance.effectiveScale; colBackground: "transparent"
-                                                MaterialSymbol {
-                                                    anchors.centerIn: parent; text: "wallpaper"; iconSize: 20 * Appearance.effectiveScale; color: "white"
-                                                    fill: parent.hovered ? 1 : 0
-                                                }
-                                                onClicked: {
-                                                    if (delegateRoot.inWallhavenMode) {
-                                                        WallhavenService.download(model.full, model.id, model.file_type, true);
-                                                    } else {
-                                                        NaIveWallpaperService.download(model.full, model.filename, true);
-                                                    }
-                                                }
-                                                StyledToolTip { text: "Download and Apply" }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            visible: delegateRoot.inWallhavenMode && (model.resolution || "") !== ""
-                                            anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8 * Appearance.effectiveScale
-                                            width: resText.implicitWidth + (12 * Appearance.effectiveScale); height: 20 * Appearance.effectiveScale; radius: 10 * Appearance.effectiveScale; color: Qt.rgba(0,0,0, 0.5)
-                                            StyledText {
-                                                id: resText; anchors.centerIn: parent; text: model.resolution || ""
-                                                font.pixelSize: Math.round(10 * Appearance.effectiveScale); font.weight: Font.DemiBold; color: "white"
-                                            }
-                                        }
-                                    }
-                                }
-                                StyledText {
-                                    Layout.fillWidth: true; text: currentFileName; horizontalAlignment: Text.AlignHCenter
-                                    font.pixelSize: Appearance.font.pixelSize.smallest; elide: Text.ElideRight; color: delegateRoot.isCurrentWallpaper ? Appearance.m3colors.m3primary : Appearance.colors.colOnLayer1; opacity: delegateRoot.isCurrentWallpaper ? 1 : 0.7
-                                }
-                            }
-                        }
-                        
-                        ScrollBar.vertical: StyledScrollBar {}
-
-                        ColumnLayout {
-                            anchors.centerIn: parent; visible: grid.count === 0; spacing: 12 * Appearance.effectiveScale
-                            MaterialSymbol {
-                                visible: (mainSelector.wallhavenMode && WallhavenService.loading) || (mainSelector.naiveMode && NaIveWallpaperService.loading) || (mainSelector.liveMode && WallpaperEngineService.loading)
-                                text: "progress_activity"; iconSize: 32 * Appearance.effectiveScale; color: Appearance.colors.colPrimary
-                                Layout.alignment: Qt.AlignHCenter
-                                RotationAnimation on rotation { from: 0; to: 360; duration: 1000; loops: Animation.Infinite; running: parent.visible }
-                            }
-                            StyledText {
-                                text: {
-                                    if (mainSelector.wallhavenMode) {
-                                        if (WallhavenService.errorMessage !== "") return WallhavenService.errorMessage;
-                                        if (WallhavenService.loading) return "Searching Wallhaven...";
-                                        return "No online wallpapers found";
-                                    }
-                                    if (mainSelector.naiveMode) {
-                                        if (NaIveWallpaperService.errorMessage !== "") return NaIveWallpaperService.errorMessage;
-                                        if (NaIveWallpaperService.loading) return "Fetching Na-ive collection...";
-                                        return "No wallpapers in collection";
-                                    }
-                                    if (mainSelector.liveMode) {
-                                        if (!WallpaperEngineService.isInstalled) return "linux-wallpaperengine-git is required for this feature";
-                                        if (WallpaperEngineService.errorMessage !== "") return WallpaperEngineService.errorMessage;
-                                        if (WallpaperEngineService.loading) return "Scanning Steam Workshop...";
-                                        return "No Wallpaper Engine wallpapers found";
-                                    }
-                                    return mainSelector.favMode ? "No favorite wallpapers" : "No wallpapers found";
-                                }
-                                color: (WallhavenService.errorMessage !== "" || NaIveWallpaperService.errorMessage !== "" || WallpaperEngineService.errorMessage !== "") ? Appearance.m3colors.m3error : Appearance.colors.colSubtext
-                                Layout.alignment: Qt.AlignHCenter
-                            }
-                        }
-                    }
                 }
 
                 // Details Sidebar Island
-                Rectangle {
-                    id: detailsIsland
+                WallSelDetailsIsland {
+                    mainSelector: mainSelector
                     Layout.fillHeight: true
                     Layout.preferredWidth: mainSelector.showDetails ? 320 * Appearance.effectiveScale : 0
-                    visible: mainSelector.showDetails
-                    color: Appearance.colors.colLayer1
-                    radius: 28 * Appearance.effectiveScale
-                    clip: true
-                    opacity: 0.98
+                }
+            }
+        }
 
-                    Behavior on Layout.preferredWidth {
-                        NumberAnimation { duration: 250; easing.type: Easing.OutQuart }
-                    }
+        // --- Target Selector Popup ---
+        MouseArea {
+            anchors.fill: parent
+            visible: targetPopup.visible
+            z: 99
+            onPressed: targetPopup.visible = false
+        }
 
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 16 * Appearance.effectiveScale
-                        spacing: 16 * Appearance.effectiveScale
-                        visible: mainSelector.selectedWallpaper !== null
+        StyledRectangularShadow {
+            target: targetPopup
+            radius: targetPopup.radius
+            visible: targetPopup.visible
+            z: 99
+        }
 
-                        StyledText {
-                            text: mainSelector.selectedWallpaper ? mainSelector.selectedWallpaper.title : "Wallpaper Details"
-                            font.pixelSize: Appearance.font.pixelSize.normal
-                            font.weight: Font.DemiBold
-                            color: Appearance.colors.colOnLayer1
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
+        Rectangle {
+            id: targetPopup
+            visible: false
+            z: 100
+            width: 200 * Appearance.effectiveScale
+            height: targetCol.implicitHeight + (8 * Appearance.effectiveScale)
+            
+            x: {
+                let _ = visible;
+                let _w = bgContainer.width;
+                let p = headerComponent.targetBtn.mapToItem(bgContainer, 0, 0);
+                return p.x;
+            }
+            y: {
+                let _ = visible;
+                let _h = bgContainer.height;
+                let p = headerComponent.targetBtn.mapToItem(bgContainer, 0, 0);
+                return p.y + headerComponent.targetBtn.height + (8 * Appearance.effectiveScale);
+            }
+
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            radius: 12 * Appearance.effectiveScale
+            
+            ColumnLayout {
+                id: targetCol
+                anchors.fill: parent
+                anchors.margins: 4 * Appearance.effectiveScale
+                spacing: 0 * Appearance.effectiveScale
+                
+                Repeater {
+                    model: [
+                        { id: "desktop", name: "Desktop", icon: "desktop_windows" },
+                        { id: "lock", name: "Lockscreen", icon: "lock" }
+                    ]
+                    delegate: RippleButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 40 * Appearance.effectiveScale
+                        buttonRadius: 12 * Appearance.effectiveScale
+                        toggled: GlobalStates.wallpaperSelectorTarget === modelData.id
+                        colBackground: "transparent"
+                        colBackgroundHover: "transparent"
+                        colBackgroundToggled: Appearance.m3colors.m3secondaryContainer
+                        
+                        onClicked: {
+                            GlobalStates.wallpaperSelectorTarget = modelData.id;
+                            targetPopup.visible = false;
                         }
-
-                        // Preview & Info
-                        Rectangle {
-                            id: previewPlate
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 180 * Appearance.effectiveScale
-                            radius: 16 * Appearance.effectiveScale
-                            color: Appearance.colors.colLayer2
-                            layer.enabled: true
-                            layer.effect: OpacityMask {
-                                maskSource: Rectangle { width: previewPlate.width; height: previewPlate.height; radius: 16 * Appearance.effectiveScale }
-                            }
-
-                            AnimatedImage {
-                                anchors.fill: parent
-                                source: mainSelector.selectedWallpaper ? mainSelector.selectedWallpaper.preview : ""
-                                fillMode: Image.PreserveAspectCrop
-                                sourceSize: Qt.size(480, 270)
-                                asynchronous: true
-                                playing: mainSelector.visible && mainSelector.showDetails
-                                cache: true
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 1.0; color: Qt.rgba(0,0,0, 0.5) }
-                                }
-                            }
-
-                            StyledText {
-                                anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.margins: 12 * Appearance.effectiveScale
-                                text: mainSelector.selectedWallpaper ? mainSelector.selectedWallpaper.id : ""
-                                color: "white"
-                                font.pixelSize: Appearance.font.pixelSize.smallest
-                                opacity: 0.8
-                            }
-                        }
-
-                        ScrollView {
-                            id: detailsScroll
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-
-                            ColumnLayout {
-                                width: detailsScroll.availableWidth
-                                spacing: 12 * Appearance.effectiveScale
-
-                                StyledText {
-                                    text: "Properties"
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    font.weight: Font.Medium
-                                    color: Appearance.colors.colSubtext
-                                    visible: WallpaperEngineService.currentProperties.count > 0
-                                }
-
-                                Repeater {
-                                    model: WallpaperEngineService.currentProperties
-                                    delegate: ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8 * Appearance.effectiveScale
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            StyledText {
-                                                text: propText || ""
-                                                font.pixelSize: Appearance.font.pixelSize.smaller
-                                                color: Appearance.colors.colOnLayer1
-                                                Layout.fillWidth: true
-                                            }
-                                            
-                                            // Boolean Checkbox
-                                            AndroidToggle {
-                                                visible: propType === "bool"
-                                                checked: valBool
-                                                onToggled: {
-                                                    WallpaperEngineService.updateProperty(propKey, !checked);
-                                                }
-                                            }
-                                        }
-
-                                        // Slider for numbers
-                                        StyledSlider {
-                                            visible: propType === "slider"
-                                            Layout.fillWidth: true
-                                            from: propMin
-                                            to: propMax
-                                            value: valNum
-                                            // Use onMoved to only trigger update when user actively changes it
-                                            onMoved: {
-                                                WallpaperEngineService.updateProperty(propKey, value);
-                                            }
-                                        }
-                                        
-                                        // Combo Box
-                                        StyledComboBox {
-                                            visible: propType === "combo"
-                                            Layout.fillWidth: true
-                                            searchable: false
-                                            readonly property var parsedOptions: {
-                                                if (!options_json || options_json === "" || options_json === "[]") return [];
-                                                try { return JSON.parse(options_json); } catch(e) { return []; }
-                                            }
-                                            text: {
-                                                const current = parsedOptions.find(o => String(o.value) === String(valNum) || String(o.value) === String(valStr));
-                                                return current ? current.label : "";
-                                            }
-                                            model: parsedOptions.map(o => o.label)
-                                            onAccepted: (label) => {
-                                                const found = parsedOptions.find(o => o.label === label);
-                                                if (found) {
-                                                    WallpaperEngineService.updateProperty(propKey, found.value);
-                                                }
-                                            }
-                                        }
-
-                                        Item { Layout.preferredHeight: 4 * Appearance.effectiveScale }
-                                    }
-                                }
-
-                                // Placeholder if no properties
-                                StyledText {
-                                    text: "No properties available for this wallpaper."
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                    color: Appearance.colors.colSubtext
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    visible: WallpaperEngineService.currentProperties.count === 0 && !WallpaperEngineService.loading
-                                }
-                            }
-                        }
-
+                        
                         RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12 * Appearance.effectiveScale
-
-                            RippleButton {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                implicitHeight: 44 * Appearance.effectiveScale
-                                buttonText: "Apply"
-                                enabled: !GameMode.active
-                                opacity: enabled ? 1 : 0.5
-                                colBackground: Appearance.colors.colPrimary
-                                colText: Appearance.colors.colOnPrimary
-                                onClicked: {
-                                    if (mainSelector.selectedWallpaper) {
-                                        WallpaperEngineService.apply(mainSelector.selectedWallpaper.folder, mainSelector.selectedWallpaper.preview);
-                                        mainSelector.close();
-                                    }
-                                }
+                            anchors.fill: parent; anchors.leftMargin: 16 * Appearance.effectiveScale; spacing: 8 * Appearance.effectiveScale
+                            MaterialSymbol { 
+                                text: modelData.icon; iconSize: 18 * Appearance.effectiveScale
+                                color: parent.parent.toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer0
                             }
-
-                            RippleButton {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                implicitHeight: 44 * Appearance.effectiveScale
-                                buttonText: "Reset"
-                                colBackground: Appearance.colors.colLayer2
-                                colText: Appearance.colors.colOnLayer2
-                                visible: WallpaperEngineService.currentProperties.count > 0
-                                onClicked: {
-                                    if (mainSelector.selectedWallpaper) {
-                                        WallpaperEngineService.resetProperties(mainSelector.selectedWallpaper.folder);
-                                    }
-                                }
-                                StyledToolTip { text: "Reset properties to default" }
+                            StyledText { 
+                                text: modelData.name; Layout.fillWidth: true; 
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                font.weight: parent.parent.toggled ? Font.DemiBold : Font.Normal
+                                color: parent.parent.toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer0
                             }
-                        }
-                    }
-
-                    // No selection placeholder
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 12 * Appearance.effectiveScale
-                        visible: mainSelector.selectedWallpaper === null && mainSelector.showDetails
-                        
-                        MaterialSymbol {
-                            text: "wallpaper"
-                            iconSize: 48 * Appearance.effectiveScale
-                            color: Appearance.colors.colSubtext
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                        
-                        StyledText {
-                            text: "Select a wallpaper to see details"
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            Layout.alignment: Qt.AlignHCenter
                         }
                     }
                 }
@@ -1401,46 +657,56 @@ Item {
             onPressed: sortPopup.visible = false
         }
 
+        StyledRectangularShadow {
+            target: sortPopup
+            radius: sortPopup.radius
+            visible: sortPopup.visible
+            z: 99
+        }
+
         Rectangle {
             id: sortPopup
             visible: false
             z: 100
-            width: 180 * Appearance.effectiveScale
-            height: sortCol.implicitHeight + (16 * Appearance.effectiveScale)
+            width: 200 * Appearance.effectiveScale
+            height: sortCol.implicitHeight + (8 * Appearance.effectiveScale)
             
             // Map absolute position relative to the button
             x: {
-                let p = sortBtn.mapToItem(bgContainer, 0, 0);
-                return p.x + sortBtn.width - width;
+                let _ = visible;
+                let _w = bgContainer.width;
+                let p = headerComponent.sortBtnItem.mapToItem(bgContainer, 0, 0);
+                return p.x + headerComponent.sortBtnItem.width - width;
             }
             y: {
-                let p = sortBtn.mapToItem(bgContainer, 0, 0);
-                return p.y + sortBtn.height + (8 * Appearance.effectiveScale);
+                let _ = visible;
+                let _h = bgContainer.height;
+                let p = headerComponent.sortBtnItem.mapToItem(bgContainer, 0, 0);
+                return p.y + headerComponent.sortBtnItem.height + (8 * Appearance.effectiveScale);
             }
 
-            color: Appearance.colors.colLayer1
-            radius: 16 * Appearance.effectiveScale
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            radius: 12 * Appearance.effectiveScale
             
             ColumnLayout {
                 id: sortCol
                 anchors.fill: parent
-                anchors.margins: 8 * Appearance.effectiveScale
-                spacing: 4 * Appearance.effectiveScale
+                anchors.margins: 4 * Appearance.effectiveScale
+                spacing: 0 * Appearance.effectiveScale
                 
                 Repeater {
                     model: [
-                        { id: "name_asc",  name: "Name (A-Z)", icon: "sort_by_alpha" },
-                        { id: "name_desc", name: "Name (Z-A)", icon: "sort_by_alpha" }
+                        { id: "name_asc",  name: I18nService.tr("Name (A-Z)"), icon: "sort_by_alpha" },
+                        { id: "name_desc", name: I18nService.tr("Name (Z-A)"), icon: "sort_by_alpha" }
                     ]
                     delegate: RippleButton {
                         Layout.fillWidth: true
-                        implicitHeight: 36 * Appearance.effectiveScale
-                        buttonRadius: 8 * Appearance.effectiveScale
+                        implicitHeight: 40 * Appearance.effectiveScale
+                        buttonRadius: 12 * Appearance.effectiveScale
                         toggled: mainSelector.sortMode === modelData.id
                         colBackground: "transparent"
-                        colBackgroundToggled: Appearance.m3colors.m3primaryContainer
+                        colBackgroundHover: "transparent"
+                        colBackgroundToggled: Appearance.m3colors.m3secondaryContainer
                         
                         onClicked: {
                             mainSelector.sortMode = modelData.id;
@@ -1448,16 +714,16 @@ Item {
                         }
                         
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 12 * Appearance.effectiveScale; spacing: 12 * Appearance.effectiveScale
+                            anchors.fill: parent; anchors.leftMargin: 16 * Appearance.effectiveScale; spacing: 8 * Appearance.effectiveScale
                             MaterialSymbol { 
                                 text: modelData.icon; iconSize: 18 * Appearance.effectiveScale
-                                color: parent.parent.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
+                                color: parent.parent.toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer0
                             }
                             StyledText { 
                                 text: modelData.name; Layout.fillWidth: true; 
-                                font.pixelSize: Math.round(12 * Appearance.effectiveScale)
+                                font.pixelSize: Appearance.font.pixelSize.smaller
                                 font.weight: parent.parent.toggled ? Font.DemiBold : Font.Normal
-                                color: parent.parent.toggled ? Appearance.m3colors.m3onPrimaryContainer : Appearance.colors.colOnLayer0
+                                color: parent.parent.toggled ? Appearance.m3colors.m3onSecondaryContainer : Appearance.colors.colOnLayer0
                             }
                         }
                     }
@@ -1474,6 +740,13 @@ Item {
             onPressed: weSettingsPopup.visible = false
         }
 
+        StyledRectangularShadow {
+            target: weSettingsPopup
+            radius: weSettingsPopup.radius
+            visible: weSettingsPopup.visible
+            z: 99
+        }
+
         Rectangle {
             id: weSettingsPopup
             visible: false
@@ -1482,18 +755,20 @@ Item {
             height: weSettingsCol.implicitHeight + (24 * Appearance.effectiveScale)
             
             x: {
-                let p = weSettingsBtn.mapToItem(bgContainer, 0, 0);
-                return Math.min(bgContainer.width - width - 12 * Appearance.effectiveScale, p.x + weSettingsBtn.width - width);
+                let _ = visible;
+                let _w = bgContainer.width;
+                let p = headerComponent.weSettingsBtnItem.mapToItem(bgContainer, 0, 0);
+                return Math.min(bgContainer.width - width - 12 * Appearance.effectiveScale, p.x + headerComponent.weSettingsBtnItem.width - width);
             }
             y: {
-                let p = weSettingsBtn.mapToItem(bgContainer, 0, 0);
-                return p.y + weSettingsBtn.height + (8 * Appearance.effectiveScale);
+                let _ = visible;
+                let _h = bgContainer.height;
+                let p = headerComponent.weSettingsBtnItem.mapToItem(bgContainer, 0, 0);
+                return p.y + headerComponent.weSettingsBtnItem.height + (8 * Appearance.effectiveScale);
             }
 
-            color: Appearance.colors.colLayer1
-            radius: 20 * Appearance.effectiveScale
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            radius: 12 * Appearance.effectiveScale
             
             ColumnLayout {
                 id: weSettingsCol
@@ -1502,8 +777,8 @@ Item {
                 spacing: 12 * Appearance.effectiveScale
                 
                 StyledText {
-                    text: "Global Engine Settings"
-                    font.pixelSize: Math.round(14 * Appearance.effectiveScale)
+                    text: I18nService.tr("Global Engine Settings")
+                    font.pixelSize: Appearance.font.pixelSize.small
                     font.weight: Font.DemiBold
                     color: Appearance.colors.colOnLayer1
                 }
@@ -1513,7 +788,7 @@ Item {
                     Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Target FPS"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Target FPS"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         StyledText { text: Math.round(fpsSlider.value); font.pixelSize: 12 * Appearance.effectiveScale; color: Appearance.colors.colPrimary; font.weight: Font.Bold }
                     }
                     StyledSlider {
@@ -1530,7 +805,7 @@ Item {
                     Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Global Volume"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Global Volume"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         StyledText { text: Math.round(volSlider.value) + "%"; font.pixelSize: 12 * Appearance.effectiveScale; color: Appearance.colors.colPrimary; font.weight: Font.Bold }
                     }
                     StyledSlider {
@@ -1545,7 +820,7 @@ Item {
                 // Scaling Mode
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
-                    StyledText { text: "Scaling Mode"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1 }
+                    StyledText { text: I18nService.tr("Scaling Mode"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1 }
                     StyledComboBox {
                         id: scalingCombo
                         Layout.fillWidth: true
@@ -1564,7 +839,7 @@ Item {
                     
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Mute Audio"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Mute Audio"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.silent : false
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.silent = !checked
@@ -1573,7 +848,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Disable Audio Processing"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Disable Audio Processing"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.disableAudioProcessing : false
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.disableAudioProcessing = !checked
@@ -1582,7 +857,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Auto-Pause (Fullscreen)"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Auto-Pause (Windows)"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.autoPause : true
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.autoPause = !checked
@@ -1591,7 +866,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Disable Particles"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Disable Particles"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.disableParticles : true
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.disableParticles = !checked
@@ -1600,7 +875,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Disable Parallax"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Disable Parallax"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.disableParallax : false
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.disableParallax = !checked
@@ -1609,10 +884,19 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        StyledText { text: "Disable Mouse Interaction"; font.pixelSize: Math.round(12 * Appearance.effectiveScale); color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: I18nService.tr("Disable Mouse Interaction"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
                         AndroidToggle {
                             checked: Config.ready ? Config.options.wallpaperEngine.disableMouse : false
                             onToggled: if (Config.ready) Config.options.wallpaperEngine.disableMouse = !checked
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText { text: I18nService.tr("Disable PBO (Texture Fix)"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        AndroidToggle {
+                            checked: Config.ready ? Config.options.wallpaperEngine.noPbo : true
+                            onToggled: if (Config.ready) Config.options.wallpaperEngine.noPbo = !checked
                         }
                     }
                 }
@@ -1620,110 +904,165 @@ Item {
                 Item { Layout.preferredHeight: 4 * Appearance.effectiveScale }
                 
                 StyledText {
-                    text: "* Requires Apply to take full effect"
-                    font.pixelSize: Math.round(10 * Appearance.effectiveScale)
+                    text: I18nService.tr("* Requires Apply to take full effect")
+                    font.pixelSize: Appearance.font.pixelSize.smallest
                     color: Appearance.colors.colSubtext
                     horizontalAlignment: Text.AlignRight; Layout.fillWidth: true
                 }
             }
         }
-
-        // --- Delete Confirmation Dialog ---
         MouseArea {
-            id: deleteConfirmOverlay
+            id: mpvSettingsOverlay
             anchors.fill: parent
-            visible: mainSelector.confirmDeleteVisible
-            z: 200
-            hoverEnabled: true
-            onPressed: {} // Block clicks from falling through
+            visible: mpvSettingsPopup.visible
+            z: 99
+            onPressed: mpvSettingsPopup.visible = false
+        }
+
+
+        StyledRectangularShadow {
+            target: mpvSettingsPopup
+            radius: mpvSettingsPopup.radius
+            visible: mpvSettingsPopup.visible
+            z: 99
+        }
+
+        Rectangle {
+            id: mpvSettingsPopup
+            visible: false
+            z: 100
+            width: 280 * Appearance.effectiveScale
+            height: mpvSettingsCol.implicitHeight + (24 * Appearance.effectiveScale)
             
-            Rectangle {
-                anchors.fill: parent
-                color: Qt.rgba(0, 0, 0, 0.6)
+            x: {
+                let _ = visible;
+                let _w = bgContainer.width;
+                let p = headerComponent.weSettingsBtnItem.mapToItem(bgContainer, 0, 0);
+                return Math.min(bgContainer.width - width - 12 * Appearance.effectiveScale, p.x + headerComponent.weSettingsBtnItem.width - width);
             }
+            y: {
+                let _ = visible;
+                let _h = bgContainer.height;
+                let p = headerComponent.weSettingsBtnItem.mapToItem(bgContainer, 0, 0);
+                return p.y + headerComponent.weSettingsBtnItem.height + (8 * Appearance.effectiveScale);
+            }
+
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            radius: 12 * Appearance.effectiveScale
             
-            Rectangle {
-                anchors.centerIn: parent
-                width: 400 * Appearance.effectiveScale
-                height: deleteConfirmCol.implicitHeight + (48 * Appearance.effectiveScale)
-                color: Appearance.colors.colLayer1
-                radius: 28 * Appearance.effectiveScale
-                border.width: 1
-                border.color: Appearance.colors.colOutlineVariant
+            ColumnLayout {
+                id: mpvSettingsCol
+                anchors.fill: parent
+                anchors.margins: 16 * Appearance.effectiveScale
+                spacing: 12 * Appearance.effectiveScale
                 
+                StyledText {
+                    text: I18nService.tr("Video Wallpaper Settings")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnLayer1
+                }
+
+                // Volume Slider
                 ColumnLayout {
-                    id: deleteConfirmCol
-                    anchors.fill: parent
-                    anchors.margins: 24 * Appearance.effectiveScale
-                    spacing: 16 * Appearance.effectiveScale
-                    
-                    StyledText {
-                        text: "Delete Wallpaper"
-                        font.pixelSize: Appearance.font.pixelSize.large
-                        font.weight: Font.DemiBold
-                        color: Appearance.m3colors.m3error
-                        Layout.fillWidth: true
-                    }
-                    
-                    StyledText {
-                        text: "Are you sure you want to delete '" + mainSelector.fileToDeleteName + "'?\nThis action cannot be undone."
-                        font.pixelSize: Appearance.font.pixelSize.normal
-                        color: Appearance.colors.colOnLayer1
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                    
-                    Item { Layout.preferredHeight: 8 * Appearance.effectiveScale }
-                    
+                    Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 12 * Appearance.effectiveScale
-                        
-                        RippleButton {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            implicitHeight: 44 * Appearance.effectiveScale
-                            buttonText: "Cancel"
-                            colBackground: Appearance.colors.colLayer2
-                            colText: Appearance.colors.colOnLayer2
-                            onClicked: {
-                                mainSelector.confirmDeleteVisible = false;
-                            }
-                        }
-                        
-                        RippleButton {
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            implicitHeight: 44 * Appearance.effectiveScale
-                            buttonText: "Delete"
-                            colBackground: Appearance.m3colors.m3error
-                            colText: Appearance.m3colors.m3onError
-                            onClicked: {
-                                if (mainSelector.fileToDeletePath !== "") {
-                                    let rawPath = mainSelector.fileToDeletePath;
-                                    let cleanPath = rawPath.toString().startsWith("file://") ? rawPath.toString().substring(7) : rawPath.toString();
-                                    if (Wallpapers.isFavorite(cleanPath)) {
-                                        Wallpapers.toggleFavorite(cleanPath);
-                                    }
-                                    Quickshell.execDetached(["rm", "-f", cleanPath]);
-                                    Wallpapers.notifyFileDeleted(cleanPath);
-                                    
-                                    const iconPath = Quickshell.shellPath("assets/icons/NAnDoroid.svg");
-                                    Quickshell.execDetached([
-                                        "notify-send",
-                                        "-a", "NAnDoroid",
-                                        "-i", iconPath,
-                                        "--", "Wallpaper Deleted", mainSelector.fileToDeleteName + " was removed."
-                                    ]);
-                                }
-                                mainSelector.confirmDeleteVisible = false;
-                                mainSelector.fileToDeletePath = "";
-                                mainSelector.fileToDeleteName = "";
-                            }
+                        StyledText { text: I18nService.tr("Global Volume"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: Math.round((Config.ready ? Config.options.mpvpaper.volume : 15)) + "%"; font.pixelSize: 12 * Appearance.effectiveScale; color: Appearance.colors.colPrimary; font.weight: Font.Bold }
+                    }
+                    StyledSlider {
+                        Layout.fillWidth: true
+                        from: 0; to: 100
+                        value: Config.ready ? Config.options.mpvpaper.volume : 15
+                        onMoved: if (Config.ready) Config.options.mpvpaper.volume = Math.round(value)
+                    }
+                }
+
+                // Playback Speed Slider
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText { text: I18nService.tr("Playback Speed"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        StyledText { text: (Config.ready ? Config.options.mpvpaper.speed : 1.0).toFixed(1) + "x"; font.pixelSize: 12 * Appearance.effectiveScale; color: Appearance.colors.colPrimary; font.weight: Font.Bold }
+                    }
+                    StyledSlider {
+                        Layout.fillWidth: true
+                        from: 0.5; to: 2.0
+                        stepSize: 0.1
+                        value: Config.ready ? Config.options.mpvpaper.speed : 1.0
+                        onMoved: if (Config.ready) Config.options.mpvpaper.speed = value
+                    }
+                }
+
+                // Scaling Mode
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 4 * Appearance.effectiveScale
+                    StyledText { text: I18nService.tr("Scaling Mode"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1 }
+                    StyledComboBox {
+                        id: mpvScalingCombo
+                        Layout.fillWidth: true
+                        searchable: false
+                        text: Config.ready ? (Config.options.mpvpaper.scaling === "fill" ? "Fill" : "Fit") : "Fill"
+                        model: ["Fill", "Fit"]
+                        onAccepted: (val) => {
+                            if (Config.ready) Config.options.mpvpaper.scaling = val.toLowerCase();
                         }
                     }
                 }
+
+                // Toggles
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 8 * Appearance.effectiveScale
+                    
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText { text: I18nService.tr("Mute Audio"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        AndroidToggle {
+                            checked: Config.ready ? Config.options.mpvpaper.mute : false
+                            onToggled: if (Config.ready) Config.options.mpvpaper.mute = !checked
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText { text: I18nService.tr("Auto-Pause (Windows)"); font.pixelSize: Appearance.font.pixelSize.smaller; color: Appearance.colors.colOnLayer1; Layout.fillWidth: true }
+                        AndroidToggle {
+                            checked: Config.ready ? Config.options.mpvpaper.autoPause : true
+                            onToggled: if (Config.ready) Config.options.mpvpaper.autoPause = !checked
+                        }
+                    }
+                }
+                
+                Item { Layout.preferredHeight: 4 * Appearance.effectiveScale }
+                
+                StyledText {
+                    text: I18nService.tr("* Requires Apply to take full effect")
+                    font.pixelSize: Appearance.font.pixelSize.smallest
+                    color: Appearance.colors.colSubtext
+                    horizontalAlignment: Text.AlignRight; Layout.fillWidth: true
+                }
             }
         }
+    }
+
+    DialogCheatsheet {
+        visible: mainSelector.cheatsheetOpen
+        onClosed: mainSelector.cheatsheetOpen = false
+        shortcuts: [
+            { key: "Enter", action: "Apply / Download & Apply" },
+            { key: "Tab / Shift+Tab", action: "Cycle Sidebar Tabs" },
+            { key: "↑ ↓ ← →", action: "Navigate Grid" },
+            { key: "X", action: "Focus Search" },
+            { key: "C", action: "Toggle Target (Desktop/Lockscreen)" },
+            { key: "D", action: "Toggle Separate Lockscreen Wallpaper" },
+            { key: "V", action: "Toggle Sort Mode" },
+            { key: "F", action: "Toggle Favorite" },
+            { key: "R", action: "Random Wallpaper" },
+            { key: "Z", action: "Switch Online/Live Provider" },
+            { key: "A", action: "Download Only" },
+            { key: "S", action: "Search Similar (Online)" }
+        ]
     }
 }
