@@ -23,8 +23,10 @@ Variants {
         screen: modelData
 
         readonly property bool isM3: Config.ready && Config.options.statusBar ? (Config.options.statusBar.moduleStyle === "m3" || Config.options.statusBar.islandStyle === "m3") : false
+        readonly property bool isActive: GlobalStates.activeScreen === modelData
+        readonly property bool isOpen: isActive && GlobalStates.dropzoneNotchOpen
 
-        visible: isM3 && (GlobalStates.dropzoneNotchOpen || contentCard.opacity > 0)
+        visible: isM3 && (isOpen || contentCard.opacity > 0)
 
         WlrLayershell.namespace: "nandoroid:dropzone-hud"
         WlrLayershell.layer: WlrLayer.Overlay
@@ -48,14 +50,14 @@ Variants {
         Item {
             id: container
             anchors.horizontalCenter: parent.horizontalCenter
-            y: GlobalStates.dropzoneNotchOpen ? 52 * Appearance.effectiveScale : 38 * Appearance.effectiveScale
+            y: panelWindow.isOpen ? 52 * Appearance.effectiveScale : 38 * Appearance.effectiveScale
             width: contentCard.width
             height: contentCard.height
 
             Behavior on y {
                 NumberAnimation {
-                    duration: GlobalStates.dropzoneNotchOpen ? 300 : 200
-                    easing.type: GlobalStates.dropzoneNotchOpen ? Easing.OutBack : Easing.OutQuad
+                    duration: panelWindow.isOpen ? 300 : 200
+                    easing.type: panelWindow.isOpen ? Easing.OutBack : Easing.OutQuad
                     easing.overshoot: 1.1
                 }
             }
@@ -85,19 +87,19 @@ Variants {
 
                 transformOrigin: Item.Top
 
-                opacity: GlobalStates.dropzoneNotchOpen ? 1 : 0
-                scale: GlobalStates.dropzoneNotchOpen ? 1 : 0.90
+                opacity: panelWindow.isOpen ? 1 : 0
+                scale: panelWindow.isOpen ? 1 : 0.90
 
                 Behavior on opacity {
                     NumberAnimation {
-                        duration: GlobalStates.dropzoneNotchOpen ? 250 : 180
+                        duration: panelWindow.isOpen ? 250 : 180
                         easing.type: Easing.OutQuint
                     }
                 }
                 Behavior on scale {
                     NumberAnimation {
-                        duration: GlobalStates.dropzoneNotchOpen ? 320 : 200
-                        easing.type: GlobalStates.dropzoneNotchOpen ? Easing.OutBack : Easing.OutQuart
+                        duration: panelWindow.isOpen ? 320 : 200
+                        easing.type: panelWindow.isOpen ? Easing.OutBack : Easing.OutQuart
                         easing.overshoot: 1.15
                     }
                 }

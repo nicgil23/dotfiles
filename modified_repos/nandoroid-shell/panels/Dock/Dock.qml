@@ -22,7 +22,13 @@ Scope {
         delegate: Scope {
             id: screenScope
             required property var modelData
-            readonly property int monitorIndex: modelData.index ?? 0
+            readonly property var hyprMonitor: Hyprland.monitorFor(modelData)
+            readonly property int monitorId: {
+                if (hyprMonitor && hyprMonitor.id !== undefined) return hyprMonitor.id;
+                const found = HyprlandData.monitors.find(m => m.name === modelData.name);
+                return found ? found.id : -1;
+            }
+            readonly property int monitorIndex: monitorId >= 0 ? monitorId : 0
 
             PanelWindow {
                 id: dockWindow
@@ -61,7 +67,7 @@ Scope {
                     
                     // If 'Show Only In Desktop' is ON, only show if no active windows on this monitor
                     if (Config.options.dock.showOnlyInDesktop) {
-                        if (GlobalStates.launcherOpen || GlobalStates.dockMenuOpen || root.pinned) return true;
+                        if ((GlobalStates.launcherOpen && GlobalStates.activeScreen === modelData) || dockContextMenu.visible || root.pinned) return true;
                         return !hasActiveWindows;
                     }
                     
@@ -85,15 +91,17 @@ Scope {
                 readonly property real screenY: modelData.height - height
 
                 readonly property bool hasActiveWindows: {
-                    if (!Config.ready || !HyprlandData.activeWorkspace) return false;
-                    
-                    // Get windows for THIS specific monitor on the active workspace
-                    const wsId = HyprlandData.activeWorkspace.id;
+                    if (!Config.ready) return false;
+                    let wsId = screenScope.hyprMonitor?.activeWorkspace?.id ?? -1;
+                    if (wsId === -1) {
+                        const liveMon = HyprlandData.monitors.find(m => m.name === modelData.name);
+                        wsId = liveMon?.activeWorkspace?.id ?? -1;
+                    }
+                    if (wsId === -1) return false;
                     const windows = HyprlandData.hyprlandClientsForWorkspace(wsId);
-                    
                     for (let i = 0; i < windows.length; i++) {
                         const w = windows[i];
-                        if (w.monitor === screenScope.monitorIndex && !w.floating && w.mapped && !w.hidden) return true;
+                        if (w.mapped && !w.hidden && !w.floating && (screenScope.monitorId === -1 || w.monitor === screenScope.monitorId)) return true;
                     }
                     return false;
                 }
@@ -286,7 +294,10 @@ Scope {
                                     id: overviewButton
                                     visible: Config.ready && (Config.options.dock.showOverview ?? true)
                                     pointingHandCursor: true
-                                    onClicked: GlobalStates.overviewOpen = !GlobalStates.overviewOpen
+                                    onClicked: {
+                                        GlobalStates.activeScreen = modelData;
+                                        GlobalStates.overviewOpen = !GlobalStates.overviewOpen;
+                                    }
                                     toggled: GlobalStates.overviewOpen
                                     colBackgroundToggled: "transparent"
                                     colBackgroundToggledHover: "transparent"
@@ -308,7 +319,10 @@ Scope {
                                     id: launcherButton
                                     visible: Config.ready && (Config.options.dock.showLauncher ?? true)
                                     pointingHandCursor: true
-                                    onClicked: GlobalStates.launcherOpen = !GlobalStates.launcherOpen
+                                    onClicked: {
+                                        GlobalStates.activeScreen = modelData;
+                                        GlobalStates.launcherOpen = !GlobalStates.launcherOpen;
+                                    }
                                     toggled: GlobalStates.launcherOpen
                                     colBackgroundToggled: "transparent"
                                     colBackgroundToggledHover: "transparent"

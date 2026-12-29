@@ -5,6 +5,8 @@ import "../../services"
 import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
+import Quickshell
+import Quickshell.Hyprland
 
 /**
  * Dashboard panel — redesigned from the old CalendarContent.
@@ -180,9 +182,11 @@ Item {
 
     function updateActiveWindows() {
         if (!HyprlandData) return;
-        const activeWsId = HyprlandData.activeWorkspace?.id;
-        root.hasActiveWindows = activeWsId
-            ? HyprlandData.windowList.some(w => w.workspace.id === activeWsId && !w.floating)
+        const scr = (root.QsWindow && root.QsWindow.window) ? root.QsWindow.window.screen : GlobalStates.activeScreen;
+        const mon = scr ? Hyprland.monitorFor(scr) : Hyprland.focusedMonitor;
+        const activeWsId = mon?.activeWorkspace?.id ?? -1;
+        root.hasActiveWindows = activeWsId !== -1
+            ? HyprlandData.windowList.some(w => w.workspace.id === activeWsId && w.mapped && !w.hidden && !w.floating && (mon?.id === undefined || w.monitor === mon.id))
             : false;
     }
 

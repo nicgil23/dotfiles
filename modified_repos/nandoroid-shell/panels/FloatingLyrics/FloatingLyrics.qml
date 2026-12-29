@@ -9,6 +9,7 @@ import "../../widgets"
 
 PanelWindow {
     id: root
+    screen: GlobalStates.activeScreen ?? Quickshell.screens[0]
     visible: Config.options.appearance.lyrics.showFloatingLyrics
     anchors {
         top: true

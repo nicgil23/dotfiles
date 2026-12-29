@@ -22,7 +22,13 @@ Scope {
         delegate: PanelWindow {
             id: barWindow
             required property var modelData
-            property int monitorIndex: modelData.index !== undefined ? modelData.index : 0
+            readonly property var hyprMonitor: Hyprland.monitorFor(modelData)
+            readonly property int monitorId: {
+                if (hyprMonitor && hyprMonitor.id !== undefined) return hyprMonitor.id;
+                const found = HyprlandData.monitors.find(m => m.name === modelData.name);
+                return found ? found.id : -1;
+            }
+            readonly property int monitorIndex: monitorId >= 0 ? monitorId : 0
             readonly property bool isM3: Config.ready && Config.options.statusBar && Config.options.statusBar.moduleStyle === "m3"
 
             screen: modelData
@@ -161,10 +167,11 @@ Scope {
             readonly property bool isHugBg: bgStyle === 2
             readonly property bool isAdaptiveBg: bgStyle === 3
             readonly property bool hasTiledWindows: {
-                if (!isAdaptiveBg || !Hyprland.monitorFor(modelData) || !Hyprland.monitorFor(modelData).activeWorkspace || Hyprland.monitorFor(modelData).activeWorkspace.id === -1) return false;
-                const wsId = Hyprland.monitorFor(modelData).activeWorkspace.id;
+                if (!isAdaptiveBg) return false;
+                const wsId = hyprMonitor?.activeWorkspace?.id ?? -1;
+                if (wsId === -1) return false;
                 return HyprlandData.windowList.some(w =>
-                    w.workspace.id === wsId && !w.floating && w.monitor === monitorIndex
+                    w.workspace.id === wsId && !w.floating && w.mapped && !w.hidden && (monitorId === -1 || w.monitor === monitorId)
                 );
             }
             readonly property bool showFullBg: isFullBg || (!isM3 && isAdaptiveBg && hasTiledWindows)

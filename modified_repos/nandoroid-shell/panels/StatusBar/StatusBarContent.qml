@@ -29,13 +29,16 @@ Item {
     readonly property bool isFull: bgStyle === 1
     readonly property bool isHug: bgStyle === 2
     readonly property bool isAdaptive: bgStyle === 3
+    readonly property int monitorId: (monitor && monitor.id !== undefined) ? monitor.id : monitorIndex
     readonly property int activeWorkspaceId: monitor?.activeWorkspace?.id ?? -1
     readonly property bool hasTiledWindows: {
         if (!isAdaptive || activeWorkspaceId === -1) return false;
         return HyprlandData.windowList.some(w =>
             w.workspace.id === activeWorkspaceId &&
             !w.floating &&
-            w.monitor === monitorIndex
+            w.mapped &&
+            !w.hidden &&
+            (monitorId === -1 || w.monitor === monitorId)
         );
     }
     readonly property bool showBackground: isFull || (isHug && !isCentered) || (isAdaptive && hasTiledWindows)

@@ -95,7 +95,8 @@ Variants {
         readonly property bool isDesktopEmpty: {
             if (!Config.ready || GlobalStates.screenLocked) return false;
             
-            let currentWsId = HyprlandData.activeWorkspace ? HyprlandData.activeWorkspace.id : -1;
+            const mon = Hyprland.monitorFor(modelData);
+            let currentWsId = mon?.activeWorkspace?.id ?? -1;
             let windowsOnWs = HyprlandData.hyprlandClientsForWorkspace(currentWsId);
             
             // Ignore wallpaper engine and other shell-related windows

@@ -28,8 +28,8 @@ MouseArea {
 
     // Monitor detection for adaptive colors/background
     readonly property var screen: root.QsWindow.window ? root.QsWindow.window.screen : null
-    readonly property int monitorIndex: screen ? screen.index : 0
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(screen)
+    readonly property int monitorIndex: (monitor && monitor.id !== undefined) ? monitor.id : 0
 
     function forceFieldFocus() { passwordInput.forceActiveFocus() }
 

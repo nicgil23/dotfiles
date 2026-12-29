@@ -10,6 +10,7 @@ import "."
 
 PanelWindow {
     id: root
+    screen: GlobalStates.activeScreen ?? Quickshell.screens[0]
     
     WlrLayershell.namespace: "quickshell:accentPicker"
     WlrLayershell.layer: WlrLayer.Overlay 

@@ -55,17 +55,12 @@ Item {
     readonly property string _barLayout: Config.options.statusBar?.layoutStyle ?? "standard"
     readonly property int _barBgStyle: Config.options.statusBar?.backgroundStyle ?? 0
     readonly property bool _barCentered: root._barModuleStyle !== "m3" && root._barLayout === "centered"
-    readonly property int _monitorIndex: {
-        const name = root.monitor?.name ?? "";
-        const ms = Hyprland.monitors.values;
-        for (let i = 0; i < ms.length; i++) if (ms[i].name === name) return i;
-        return 0;
-    }
+    readonly property int _monitorId: (root.monitor && root.monitor.id !== undefined) ? root.monitor.id : -1
     readonly property bool _hasTiled: {
         if (root._barBgStyle !== 3) return false;
         const wsId = root.monitor?.activeWorkspace?.id ?? -1;
         if (wsId === -1) return false;
-        return HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating && w.monitor === root._monitorIndex);
+        return HyprlandData.windowList.some(w => w.workspace.id === wsId && !w.floating && w.mapped && !w.hidden && (root._monitorId === -1 || w.monitor === root._monitorId));
     }
     // M3 pills always draw their own bg; base side clusters are solid
     // except in centered mode (bar becomes a middle island).

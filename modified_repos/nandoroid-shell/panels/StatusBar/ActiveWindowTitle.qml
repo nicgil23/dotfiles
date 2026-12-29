@@ -20,13 +20,27 @@ Item {
     readonly property Toplevel activeWindow: ToplevelManager.activeToplevel
     readonly property bool focusingThisMonitor: HyprlandData.activeWorkspace?.monitor == monitor?.name
 
+    readonly property var monitorWindow: {
+        const wsId = monitor?.activeWorkspace?.id ?? -1;
+        if (wsId === -1) return null;
+        const wsInfo = HyprlandData.workspaceById[wsId];
+        if (wsInfo && wsInfo.lastwindow && wsInfo.lastwindow !== "0x0") {
+            const last = HyprlandData.windowByAddress[wsInfo.lastwindow];
+            if (last && last.mapped && !last.hidden && last.workspace?.id === wsId) return last;
+        }
+        const candidates = HyprlandData.hyprlandClientsForWorkspace(wsId).filter(w => w.mapped && !w.hidden);
+        if (candidates.length === 0) return null;
+        candidates.sort((a, b) => (a.focusHistoryID ?? 9999) - (b.focusHistoryID ?? 9999));
+        return candidates[0];
+    }
+
     property int textAlignment: Text.AlignLeft
 
     property string appClassText: root.focusingThisMonitor && root.activeWindow?.activated ?
-                (root.activeWindow?.appId ?? I18nService.tr("Desktop")) : (HyprlandData.activeWindow?.class ?? I18nService.tr("Desktop"))
+                (root.activeWindow?.appId ?? I18nService.tr("Desktop")) : (root.monitorWindow?.class ?? I18nService.tr("Desktop"))
 
     property string appTitleText: root.focusingThisMonitor && root.activeWindow?.activated ?
-                (root.activeWindow?.title ?? I18nService.tr("Overview")) : (HyprlandData.activeWindow?.title ?? ((monitor?.activeWorkspace?.id && monitor.activeWorkspace.id < 1000000) ? I18nService.tr("Workspace %1").replace("%1", monitor.activeWorkspace.id) : I18nService.tr("Desktop")))
+                (root.activeWindow?.title ?? I18nService.tr("Overview")) : (root.monitorWindow?.title ?? ((monitor?.activeWorkspace?.id && monitor.activeWorkspace.id < 1000000) ? I18nService.tr("Workspace %1").replace("%1", monitor.activeWorkspace.id) : I18nService.tr("Desktop")))
 
     property real maxWidth: 400 * Appearance.effectiveScale
 
