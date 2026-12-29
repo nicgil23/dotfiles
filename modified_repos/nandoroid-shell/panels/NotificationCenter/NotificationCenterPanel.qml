@@ -35,8 +35,8 @@ Variants {
       ? Math.round((modelData.width - Math.min(centeredWidth, modelData.width - 40 * Appearance.effectiveScale)) / 2)
       : 0
 
-    margins.left: panelWindow.sidePadding
-    implicitWidth: Appearance.sizes.notificationCenterWidth
+    margins.left: Math.min(panelWindow.sidePadding, Math.max(0, Math.round((modelData.width - implicitWidth) / 2)))
+    implicitWidth: Math.min(Appearance.sizes.notificationCenterWidth, modelData.width - 16 * Appearance.effectiveScale)
     implicitHeight: Math.round(modelData.height * 0.85)
 
     Timer { id: closeTimer; interval: 300 }

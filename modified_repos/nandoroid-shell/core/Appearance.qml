@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "functions" as Functions
 pragma Singleton
 pragma ComponentBehavior: Bound
@@ -15,33 +16,58 @@ Singleton {
     property QtObject animation
     property QtObject animationCurves
 
-    // --- REACTIVE SCALING LOGIC ---
+    // Reactive focused screen (falls back safely to screens[0])
+    readonly property var activeScreen: {
+        const focusedName = Hyprland.focusedMonitor?.name ?? "";
+        if (focusedName !== "") {
+            const match = Quickshell.screens.find(s => s.name === focusedName);
+            if (match) return match;
+        }
+        return Quickshell.screens[0] ?? null;
+    }
+
+    // --- REACTIVE SCALING LOGIC (Orientation-safe: uses short edge) ---
     property real effectiveScale: 1.0
 
+    function _referenceShortEdge() {
+        const scr = Quickshell.screens[0] ?? root.activeScreen;
+        if (!scr) return 1080;
+        const w = scr.width || 1920;
+        const h = scr.height || 1080;
+        // Always use the short edge so rotating a touchscreen laptop to portrait
+        // (e.g. 1000x1600) never explodes UI scale by 1.5x+!
+        return Math.min(w, h);
+    }
+
     function updateScale() {
+        const shortEdge = _referenceShortEdge();
         if (!Config.ready) {
-            const screenHeight = Quickshell.screens[0]?.height ?? 1080;
-            effectiveScale = Math.round(Math.max(0.5, Math.min(2.5, screenHeight / 1080.0)) * 20) / 20;
+            effectiveScale = Math.round(Math.max(0.65, Math.min(2.0, shortEdge / 1080.0)) * 20) / 20;
             return;
         }
         const appearance = Config.options.appearance;
         if (!appearance) return;
         
         if (appearance.autoScale === true) {
-            const screenHeight = Quickshell.screens[0]?.height ?? 1080;
-            const rawScale = Math.max(0.5, Math.min(2.5, screenHeight / 1080.0));
+            const rawScale = Math.max(0.65, Math.min(2.0, shortEdge / 1080.0));
             
-            if (screenHeight < 1000) {
-                // Low Res (720p, etc): Force 0.25 steps to ensure sharp pixels.
-                effectiveScale = Math.round(rawScale * 4) / 4;
+            if (shortEdge < 900) {
+                // Compact displays (720p, etc): Force 0.1 steps for crisp rendering.
+                effectiveScale = Math.round(rawScale * 10) / 10;
             } else {
-                // High Res (1080p, 2K, 4K): 0.05 steps for smooth & precise scaling.
+                // Standard & HiDPI displays (1080p, 2K, 4K): 0.05 steps for smooth scaling.
                 effectiveScale = Math.round(rawScale * 20) / 20;
             }
         } else {
-            effectiveScale = appearance.globalScale ?? 1.0;
+            effectiveScale = Math.max(0.5, Math.min(2.0, appearance.globalScale ?? 1.0));
         }
     }
+
+    // Recompute automatically when screens are added/removed/resized/rotated
+    readonly property int _primaryScreenW: Quickshell.screens[0]?.width ?? 1920
+    readonly property int _primaryScreenH: Quickshell.screens[0]?.height ?? 1080
+    on_PrimaryScreenWChanged: root.updateScale()
+    on_PrimaryScreenHChanged: root.updateScale()
 
     Component.onCompleted: root.updateScale()
 
@@ -464,9 +490,12 @@ Singleton {
         }
     }
 
-    // --- Sizes ---
+    // --- Sizes (Multi-monitor & portrait-safe) ---
     sizes: QtObject {
-        readonly property var screen: Quickshell.screens[0]
+        readonly property var screen: root.activeScreen ?? Quickshell.screens[0]
+        readonly property real screenW: screen ? Math.max(320, screen.width) : 1920
+        readonly property real screenH: screen ? Math.max(320, screen.height) : 1080
+        readonly property bool isPortrait: screenH > screenW
         readonly property real scale: root.effectiveScale
 
         property real statusBarHeight: (Config.ready ? (Config.options.statusBar?.height ?? 40) : 40) * scale
@@ -477,33 +506,33 @@ Singleton {
         property real touchTarget: 48 * scale
         property real elevationMargin: 12 * scale
         
-        // Dynamic Sidebar Panel sizing
-        property real quickSettingsWidth: Math.min(420 * scale, screen.width * 0.35)
-        property real quickSettingsMaxHeight: Math.min(800 * scale, screen.height * 0.85)
+        // Dynamic Sidebar Panel sizing (clamped to screen margins, never crushed in portrait)
+        property real quickSettingsWidth: Math.min(420 * scale, screenW - 16 * scale)
+        property real quickSettingsMaxHeight: Math.min(800 * scale, screenH - statusBarHeightCurrent - 24 * scale)
         
-        property real notificationCenterWidth: Math.min(420 * scale, screen.width * 0.35)
-        property real notificationCenterMaxHeight: Math.min(820 * scale, screen.height * 0.85)
+        property real notificationCenterWidth: Math.min(420 * scale, screenW - 16 * scale)
+        property real notificationCenterMaxHeight: Math.min(820 * scale, screenH - statusBarHeightCurrent - 24 * scale)
 
-        // New scaling tokens for internal components
-        property real notificationIslandMaxHeight: Math.min(480 * scale, screen.height * 0.55)
-        property real lockClockSize: Math.min(120 * scale, screen.width * 0.1)
-        property real lockInputWidth: Math.min(300 * scale, screen.width * 0.25)
+        // Scaling tokens for internal components (orientation-safe)
+        property real notificationIslandMaxHeight: Math.min(480 * scale, screenH * 0.55)
+        property real lockClockSize: Math.min(120 * scale, Math.min(screenW, screenH) * 0.16)
+        property real lockInputWidth: Math.min(300 * scale, screenW - 48 * scale)
         
         property real toggleTileSize: 72 * scale
         property real sliderHeight: 48 * scale
         property real iconSize: 20 * scale
 
         // Calendar
-        property real calendarWidth: Math.min(360 * scale, screen.width * 0.3)
+        property real calendarWidth: Math.min(360 * scale, screenW - 24 * scale)
         property real calendarSpacing: 4 * scale
         property real calendarCellSize: Math.floor((calendarWidth - (48 * scale) - (calendarSpacing * 6)) / 7)
 
-        // Dashboard (Calendar panel redesign)
-        property real dashboardWidth: Math.min(860 * scale, screen.width * 0.68)
-        property real dashboardHeight: Math.min(450 * scale, screen.height * 0.75)
+        // Dashboard (clamped safely for portrait & compact monitors)
+        property real dashboardWidth: Math.min(860 * scale, screenW - (2 * root.rounding.screenRounding) - 16 * scale)
+        property real dashboardHeight: Math.min(450 * scale, screenH - statusBarHeightCurrent - 24 * scale)
 
         // Context Menu
-        property real contextMenuWidth: Math.min(220 * scale, screen.width * 0.15)
+        property real contextMenuWidth: Math.min(220 * scale, screenW - 24 * scale)
         property real contextMenuItemHeight: 40 * scale
     }
 

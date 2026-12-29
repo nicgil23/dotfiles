@@ -9,7 +9,7 @@ Item {
     id: root
     focus: true
 
-    readonly property real baseScale: (Appearance.sizes.screen.height / 1080) * Appearance.effectiveScale
+    readonly property real baseScale: Appearance.effectiveScale
 
     readonly property var actions: [
         { icon: "lock",                text: "Lock",     exec: function() { Session.lock(); GlobalStates.sessionOpen = false; } },
@@ -33,10 +33,12 @@ Item {
         }
     }
 
-    readonly property real itemH: 185 * root.baseScale
-    readonly property real baseItemW: 135 * root.baseScale
-    readonly property real activeBonusW: 18 * root.baseScale
+    readonly property real maxAvailableW: (parent && parent.width > 0 ? parent.width : Appearance.sizes.screenW) - 48 * Appearance.effectiveScale
     readonly property real itemSp: 8 * root.baseScale
+    readonly property real idealBaseItemW: 135 * root.baseScale
+    readonly property real activeBonusW: Math.min(18 * root.baseScale, baseItemW * 0.14)
+    readonly property real baseItemW: Math.max(64 * root.baseScale, Math.min(idealBaseItemW, (maxAvailableW - 28 * root.baseScale - (actions.length - 1) * itemSp) / (actions.length + 0.15)))
+    readonly property real itemH: Math.min(185 * root.baseScale, Math.max(120 * root.baseScale, baseItemW * 1.35))
     readonly property real contentW: actions.length * baseItemW + activeBonusW + (actions.length - 1) * itemSp
 
     Rectangle {

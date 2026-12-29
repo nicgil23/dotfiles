@@ -40,8 +40,8 @@ Variants {
     readonly property real topGap: panelWindow.floatGap
 
     margins.top: panelWindow.topGap
-    margins.right: panelWindow.sidePadding + (panelWindow.isCentered ? 0 : panelWindow.floatGap)
-    implicitWidth: Appearance.sizes.quickSettingsWidth
+    margins.right: Math.min(panelWindow.sidePadding + (panelWindow.isCentered ? 0 : panelWindow.floatGap), Math.max(0, Math.round((modelData.width - implicitWidth) / 2)))
+    implicitWidth: Math.min(Appearance.sizes.quickSettingsWidth, modelData.width - 16 * Appearance.effectiveScale)
     implicitHeight: modelData.height - panelWindow.topGap
 
     Timer { id: closeTimer; interval: 300 }
@@ -76,7 +76,7 @@ Variants {
       id: qsContent
       property real _lastHeight: 500 * Appearance.effectiveScale
       width: panelWindow.width
-      height: qsLoader.item ? qsLoader.item.implicitHeight : _lastHeight
+      height: Math.min(panelWindow.height - 8 * Appearance.effectiveScale, qsLoader.item ? qsLoader.item.implicitHeight : _lastHeight)
 
       transform: Translate {
         id: qsSlide

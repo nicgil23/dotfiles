@@ -69,13 +69,14 @@ Scope {
         visible: GlobalStates.settingsOpen
         title: "Settings"
         
-        readonly property var screen: Quickshell.screens[0]
+        readonly property var screen: GlobalStates.activeScreen ?? Quickshell.screens[0]
+        readonly property bool isPortrait: screen ? (screen.height > screen.width) : false
 
         color: "transparent"
 
-        // Since it's a real window, it defaults to a reasonable size:
-        implicitWidth: Math.min(1100 * Appearance.effectiveScale, screen.width * 0.85)
-        implicitHeight: Math.min(800 * Appearance.effectiveScale, screen.height * 0.8)
+        // Adapts cleanly across ultrawide, laptop, external monitors, and portrait orientation
+        implicitWidth: Math.min(1100 * Appearance.effectiveScale, (screen ? screen.width : 1280) * (isPortrait ? 0.94 : 0.85))
+        implicitHeight: Math.min(820 * Appearance.effectiveScale, (screen ? screen.height : 800) * (isPortrait ? 0.88 : 0.82))
 
         onVisibleChanged: {
             if (!visible) {

@@ -21,12 +21,13 @@ Scope {
         visible: GlobalStates.onboardingOpen
         title: "Welcome to NAnDoroid"
         
-        readonly property var screen: Quickshell.screens[0]
+        readonly property var screen: GlobalStates.activeScreen ?? Quickshell.screens[0]
+        readonly property bool isPortrait: screen ? (screen.height > screen.width) : false
 
         color: "transparent"
 
-        implicitWidth: Math.min(960 * Appearance.effectiveScale, screen.width * 0.85)
-        implicitHeight: Math.min(660 * Appearance.effectiveScale, screen.height * 0.8)
+        implicitWidth: Math.min(960 * Appearance.effectiveScale, (screen ? screen.width : 1280) * (isPortrait ? 0.94 : 0.85))
+        implicitHeight: Math.min(660 * Appearance.effectiveScale, (screen ? screen.height : 800) * (isPortrait ? 0.88 : 0.8))
 
         onVisibleChanged: {
             if (!visible) {

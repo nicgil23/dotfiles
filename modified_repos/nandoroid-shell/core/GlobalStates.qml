@@ -113,6 +113,50 @@ Singleton {
     property var activeMediaNotchScreen: null
     property var activeTrayItem: null
     property var activeScreen: Quickshell.screens[0]
+
+    function syncActiveScreenFromHyprland() {
+        const focusedName = Hyprland.focusedMonitor?.name ?? "";
+        if (focusedName !== "") {
+            const match = Quickshell.screens.find(s => s.name === focusedName);
+            if (match) {
+                if (root.activeScreen !== match) root.activeScreen = match;
+                return;
+            }
+        }
+        // Recover if activeScreen was disconnected/disabled
+        if (!root.activeScreen || !Quickshell.screens.includes(root.activeScreen)) {
+            root.activeScreen = Quickshell.screens[0] ?? null;
+        }
+    }
+
+    Connections {
+        target: Hyprland
+        function onFocusedMonitorChanged() {
+            root.syncActiveScreenFromHyprland();
+        }
+        function onRawEvent(event) {
+            if (event.name === "focusedmon" || event.name === "focusedmonv2") {
+                const monName = String(event.data || "").split(",")[0].trim();
+                if (monName !== "") {
+                    const match = Quickshell.screens.find(s => s.name === monName);
+                    if (match && root.activeScreen !== match) {
+                        root.activeScreen = match;
+                        return;
+                    }
+                }
+                root.syncActiveScreenFromHyprland();
+            }
+        }
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            root.syncActiveScreenFromHyprland();
+        }
+    }
+
+    Component.onCompleted: root.syncActiveScreenFromHyprland()
     property bool osdVolumeOpen: false
     property string osdIndicatorType: "volume"
     property list<real> visualizerPoints: CavaService.values

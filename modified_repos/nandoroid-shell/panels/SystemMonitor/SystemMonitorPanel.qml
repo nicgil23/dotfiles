@@ -31,9 +31,12 @@ Scope {
 
         title: "System Monitor"
 
-        // Default native window size
-        implicitWidth: Math.min(1100 * Appearance.effectiveScale, Appearance.sizes.screen.width * 0.75)
-        implicitHeight: Math.min(820 * Appearance.effectiveScale, Appearance.sizes.screen.height * 0.85)
+        readonly property var targetScreen: GlobalStates.activeScreen ?? Quickshell.screens[0]
+        readonly property bool isPortrait: targetScreen ? (targetScreen.height > targetScreen.width) : false
+
+        // Default native window size (multi-monitor & portrait safe)
+        implicitWidth: Math.min(1100 * Appearance.effectiveScale, (targetScreen ? targetScreen.width : 1280) * (isPortrait ? 0.94 : 0.78))
+        implicitHeight: Math.min(820 * Appearance.effectiveScale, (targetScreen ? targetScreen.height : 800) * 0.85)
 
         // Main Panel Background
         Rectangle {

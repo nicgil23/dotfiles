@@ -13,8 +13,8 @@ Rectangle {
     readonly property bool isSpotlight: false
     readonly property var resultsProxy: LauncherSearch.results
     property int selectedIndex: 0
-    // Fixed to 9 to match the precise width in Launcher.qml
-    readonly property int gridColumns: 9
+    // Dynamic column count adapts cleanly across landscape, ultrawide, and portrait screens (+1px epsilon avoids FP floor drop)
+    readonly property int gridColumns: Math.max(2, Math.min(9, Math.floor(((appGridContainer.width > 0 ? appGridContainer.width : (root.width - 48 * Appearance.effectiveScale)) + 1) / (100 * Appearance.effectiveScale))))
     property bool isKeyboardNavigation: false
     property alias emojiColumns: emojiContent.emojiColumns
     property alias emojiView: emojiContent.emojiView
@@ -26,7 +26,7 @@ Rectangle {
     function wallNavigate(dx, dy) {
         return wallContent.wallNavigate(dx, dy);
     }
-    readonly property int wallColumns: 4
+    readonly property int wallColumns: Math.max(2, Math.min(4, Math.floor((root.width - 48 * Appearance.effectiveScale) / (210 * Appearance.effectiveScale))))
 
     function executeSelected() {
         if (LauncherSearch.isWallMode) {
@@ -246,6 +246,7 @@ Rectangle {
 
         // ── Main Content Container (Grid or List) ──
         Item {
+            id: appGridContainer
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: !LauncherSearch.isEmojiMode && !LauncherSearch.isWallMode
@@ -254,7 +255,7 @@ Rectangle {
                 id: appGrid
 
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width
+                width: Math.min(parent.width, root.gridColumns * cellWidth)
                 height: parent.height
                 visible: !root.hasQuery
                 interactive: true
@@ -267,9 +268,8 @@ Rectangle {
                 }
                 cellWidth: 100 * Appearance.effectiveScale
                 cellHeight: (110 + 24) * Appearance.effectiveScale
-                // Simplified margin calculation to be more robust
-                leftMargin: Math.max(0, (width - (gridColumns * cellWidth)) / 2)
-                rightMargin: leftMargin
+                leftMargin: 0
+                rightMargin: 0
                 model: visible ? root.resultsProxy : []
 
                 delegate: Item {

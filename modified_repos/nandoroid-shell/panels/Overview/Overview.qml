@@ -19,13 +19,29 @@ import "../../services"
 Rectangle {
     id: standardOverviewRoot
     
-    // --- Layout Properties ---
-    readonly property real scale: Config.options.overview.scale * Appearance.effectiveScale
-    readonly property int rows: Config.options.overview.rows
-    readonly property int columns: Config.options.overview.columns
+    // --- Layout Properties (Multi-monitor & portrait-safe) ---
+    readonly property bool isPortrait: currentScreen ? (currentScreen.height > currentScreen.width) : false
+    readonly property int _cfgRows: Config.options.overview.rows
+    readonly property int _cfgColumns: Config.options.overview.columns
+    readonly property bool _swapGridForPortrait: isPortrait && _cfgColumns > _cfgRows
+    readonly property int rows: _swapGridForPortrait ? _cfgColumns : _cfgRows
+    readonly property int columns: _swapGridForPortrait ? _cfgRows : _cfgColumns
     readonly property int workspacesShown: rows * columns
     readonly property real workspaceSpacing: Config.options.overview.workspaceSpacing * Appearance.effectiveScale
     readonly property real workspacePadding: 8 * Appearance.effectiveScale
+    readonly property real scale: {
+        const baseScale = Config.options.overview.scale * Appearance.effectiveScale;
+        if (!currentScreen || !monitorData) return baseScale;
+        const rawW = (monitorData.transform % 2 === 1) ? (monitor?.height || 1920) : (monitor?.width || 1920);
+        const rawH = (monitorData.transform % 2 === 1) ? (monitor?.width || 1080) : (monitor?.height || 1080);
+        const logW = Math.max(1, rawW / (monitorData.scale || 1.0));
+        const logH = Math.max(1, rawH / (monitorData.scale || 1.0));
+        const chromeW = 28 * Appearance.effectiveScale + columns * workspacePadding + Math.max(0, columns - 1) * workspaceSpacing;
+        const chromeH = 96 * Appearance.effectiveScale + rows * workspacePadding + Math.max(0, rows - 1) * workspaceSpacing;
+        const maxScaleW = Math.max(0.05, (currentScreen.width * 0.90 - chromeW) / Math.max(1, columns * logW));
+        const maxScaleH = Math.max(0.05, (currentScreen.height * 0.76 - chromeH) / Math.max(1, rows * logH));
+        return Math.min(baseScale, maxScaleW, maxScaleH);
+    }
     readonly property color activeBorderColor: Appearance.colors.colPrimary
 
     property var currentScreen: null

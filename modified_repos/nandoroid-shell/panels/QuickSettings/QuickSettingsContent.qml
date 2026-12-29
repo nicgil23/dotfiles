@@ -773,16 +773,22 @@ Item {
     }
 
 
-    // ── CONTENT UI ──
-    ColumnLayout {
-        id: contentColumn
-        anchors {
-            top: parent.top
-            left: parent.left
-            right: parent.right
-            margins: 10 * Appearance.effectiveScale
-        }
-        spacing: 12 * Appearance.effectiveScale
+    // ── CONTENT UI (Scrollable on compact / rotated displays) ──
+    Flickable {
+        id: qsScroll
+        anchors.fill: parent
+        clip: true
+        contentWidth: width
+        contentHeight: contentColumn.implicitHeight + (20 * Appearance.effectiveScale)
+        interactive: contentHeight > height + 1
+        boundsBehavior: Flickable.StopAtBounds
+
+        ColumnLayout {
+            id: contentColumn
+            width: qsScroll.width - (20 * Appearance.effectiveScale)
+            x: 10 * Appearance.effectiveScale
+            y: 10 * Appearance.effectiveScale
+            spacing: 12 * Appearance.effectiveScale
 
         // Main QS Header / Banner
         Loader {
@@ -1629,6 +1635,7 @@ Item {
 
         }
 
+        }
     }
 
     // ── Keyboard focus ring ──

@@ -53,8 +53,9 @@ Variants {
             
             width: {
                 const targetWidth = LauncherSearch.isClipboardMode ? 760 : 560;
-                return Math.min(panelWindow.width * 0.9, targetWidth * Appearance.effectiveScale);
+                return Math.min(modelData.width - 24 * Appearance.effectiveScale, targetWidth * Appearance.effectiveScale);
             }
+            height: Math.min(480 * Appearance.effectiveScale, modelData.height - Appearance.sizes.statusBarHeightCurrent - 48 * Appearance.effectiveScale)
             Behavior on width {
                 enabled: content.opacity === 1.0 && LauncherSearch.query !== ""
                 NumberAnimation { 
@@ -64,7 +65,7 @@ Variants {
                 }
             }
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(0, (parent.height - height) / 2 - 30 * Appearance.effectiveScale) 
+            y: Math.max(0, (modelData.height - height) / 2 - 30 * Appearance.effectiveScale) 
             
             opacity: 0
             scale: 1.0 

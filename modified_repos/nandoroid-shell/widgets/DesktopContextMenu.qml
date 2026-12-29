@@ -35,8 +35,18 @@ PanelWindow {
     property var activeConfigObject: null
     property string activeWidgetName: ""
     property string activeWidgetSearchKeyword: ""
-    property real targetX: 0
-    property real targetY: 0
+    readonly property real _edgePad: 10 * Appearance.effectiveScale
+    readonly property real targetX: {
+        const sw = root.screen ? root.screen.width : 1920;
+        const menuW = menuContainer.implicitWidth;
+        return Math.max(root._edgePad, Math.min(root._mouseX, sw - menuW - root._edgePad));
+    }
+    readonly property real targetY: {
+        const sh = root.screen ? root.screen.height : 1080;
+        const menuH = menuContainer.implicitHeight;
+        const rawY = (root._mouseY + menuH > sh - root._edgePad) ? (root._mouseY - menuH) : root._mouseY;
+        return Math.max(root._edgePad, Math.min(rawY, Math.max(root._edgePad, sh - menuH - root._edgePad)));
+    }
     property real _mouseX: 0
     property real _mouseY: 0
     
@@ -484,21 +494,7 @@ PanelWindow {
         root.currentAnimDuration = Appearance.animation.elementMoveEnter.duration;
         root.currentAnimEasing = Appearance.animationCurves.expressiveDefaultSpatial;
         
-        // Target calculation
-        const screenWidth = root.screen.width;
-        const screenHeight = root.screen.height;
-        const menuWidth = menuContainer.implicitWidth;
-        const menuHeight = menuLayout.implicitHeight + (12 * Appearance.effectiveScale);
-        
-        // Constrain to screen
-        root.targetX = Math.min(root._mouseX, screenWidth - menuWidth - 10 * Appearance.effectiveScale);
-        if (root._mouseY + menuHeight > screenHeight - 10 * Appearance.effectiveScale) {
-            root.targetY = root._mouseY - menuHeight;
-        } else {
-            root.targetY = root._mouseY;
-        }
-        root.targetY = Math.max(10 * Appearance.effectiveScale, root.targetY);
-        
+        // targetX / targetY update reactively as menuLayout finishes measuring for activeConfigObject
         root.isClosing = false;
         root.visible = true;
         GlobalStates.desktopContextMenuOpen = true;
