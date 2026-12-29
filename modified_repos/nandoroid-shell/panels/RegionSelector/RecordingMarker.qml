@@ -7,6 +7,7 @@ import "../../widgets"
 
 PanelWindow {
     id: root
+    screen: Quickshell.screens.find(s => s.name === ScreenRecord.monitorName) ?? GlobalStates.activeScreen ?? Quickshell.screens[0]
     
     // Only show if recording is active and it's a region recording (not fullscreen)
     visible: ScreenRecord.active && ScreenRecord.geometry !== "" && ScreenRecord.geometry !== "fullscreen"
@@ -22,10 +23,11 @@ PanelWindow {
     mask: Region {} // Empty region makes the entire window click-through
 
     readonly property var geomData: {
-        if (!ScreenRecord.geometry || ScreenRecord.geometry === "fullscreen") return null;
-        // Format: "x,y WxH" (e.g. "100,200 500x400")
+        const src = ScreenRecord.markerGeometry || ScreenRecord.geometry;
+        if (!src || src === "fullscreen") return null;
+        // Format: "x,y WxH" (monitor-local logical coords)
         try {
-            const parts = ScreenRecord.geometry.split(" ");
+            const parts = src.split(" ");
             const pos = parts[0].split(",");
             const size = parts[1].split("x");
             return {

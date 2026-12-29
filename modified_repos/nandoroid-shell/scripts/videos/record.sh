@@ -3,7 +3,7 @@
 # NANDOROID Screen Recorder
 # Ported from 'ii' with adjustments for nandoroid paths
 
-CONFIG_FILE="$HOME/.config/quickshell/nandoroid/config.json"
+CONFIG_FILE="$HOME/.config/nandoroid/config.json"
 STATE_FILE="${HOME}/.local/state/quickshell/nandoroid_states.json"
 
 DEBUG_LOG="/tmp/record_debug.log"
@@ -48,6 +48,7 @@ updatestate() {
 # Parse arguments
 ARGS=("$@")
 MANUAL_REGION=""
+OUTPUT_NAME=""
 SOUND_FLAG=0
 FULLSCREEN_FLAG=0
 RECORDING_DIR=""
@@ -56,6 +57,10 @@ for ((i=0;i<${#ARGS[@]};i++)); do
     if [[ "${ARGS[i]}" == "--region" ]]; then
         if (( i+1 < ${#ARGS[@]} )); then
             MANUAL_REGION="${ARGS[i+1]}"
+        fi
+    elif [[ "${ARGS[i]}" == "--output" ]]; then
+        if (( i+1 < ${#ARGS[@]} )); then
+            OUTPUT_NAME="${ARGS[i+1]}"
         fi
     elif [[ "${ARGS[i]}" == "--sound" ]]; then
         SOUND_FLAG=1
@@ -87,7 +92,7 @@ if pgrep wf-recorder > /dev/null; then
     pkill wf-recorder &
 else
     filename="Recording_$(date '+%Y-%m-%d-%H-%M-%S').mp4"
-    MON=$(getactivemonitor)
+    MON="${OUTPUT_NAME:-$(getactivemonitor)}"
     MON_OPT=()
     if [[ -n "$MON" ]]; then
         MON_OPT=("-o" "$MON")

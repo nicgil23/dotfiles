@@ -12,6 +12,8 @@ Singleton {
     property bool active: false
     property int seconds: 0
     property string geometry: ""
+    property string monitorName: ""
+    property string markerGeometry: ""
     property int recordingMode: 0 // 0: Region (no audio), 1: Region (with audio), 2: Fullscreen (with audio)
 
     readonly property string modeLabel: {
@@ -52,6 +54,8 @@ Singleton {
                 if (root.active) {
                     root.active = false;
                     root.geometry = "";
+                    root.monitorName = "";
+                    root.markerGeometry = "";
                     root.seconds = 0;
                 }
             }

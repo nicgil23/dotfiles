@@ -50,7 +50,11 @@ Scope {
             readonly property HyprlandMonitor monitor: Hyprland.monitorFor(regionSelectorLoader.modelData)
             property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
 
-            active: GlobalStates.regionSelectorOpen && (Config.ready && Config.options.regionSelector && (!Config.options.regionSelector.showOnlyOnFocusedMonitor || monitorIsFocused))
+            active: {
+                if (!GlobalStates.regionSelectorOpen || !Config.ready || !Config.options.regionSelector) return false;
+                if (root.action === root.actionRecordFullscreenWithSound) return monitorIsFocused;
+                return !Config.options.regionSelector.showOnlyOnFocusedMonitor || monitorIsFocused;
+            }
             
             onStatusChanged: {
                 if (status === Loader.Error) {
@@ -58,13 +62,11 @@ Scope {
                 }
             }
             
-            source: "RegionSelection.qml"
-
-            onLoaded: {
-                item.screen = regionSelectorLoader.modelData
-                item.action = root.action
-                item.selectionMode = root.selectionMode
-                item.dismiss.connect(root.dismiss)
+            sourceComponent: RegionSelection {
+                screen: regionSelectorLoader.modelData
+                action: root.action
+                selectionMode: root.selectionMode
+                onDismiss: root.dismiss()
             }
         }
     }

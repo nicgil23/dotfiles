@@ -56,11 +56,11 @@ PanelWindow {
     })
     
     readonly property HyprlandMonitor hyprlandMonitor: Hyprland.monitorFor(screen)
-    readonly property real monitorScale: hyprlandMonitor.scale
-    readonly property real monitorOffsetX: hyprlandMonitor.x
-    readonly property real monitorOffsetY: hyprlandMonitor.y
-    property int activeWorkspaceId: hyprlandMonitor.activeWorkspace?.id ?? 0
-    property string screenshotPath: `${root.screenshotDir}/image-${screen.name}`
+    readonly property real monitorScale: hyprlandMonitor ? (hyprlandMonitor.scale || 1.0) : 1.0
+    readonly property real monitorOffsetX: hyprlandMonitor ? (hyprlandMonitor.x || 0) : 0
+    readonly property real monitorOffsetY: hyprlandMonitor ? (hyprlandMonitor.y || 0) : 0
+    property int activeWorkspaceId: hyprlandMonitor?.activeWorkspace?.id ?? 0
+    property string screenshotPath: `${root.screenshotDir}/image-${screen ? screen.name : "unknown"}`
     
     property real dragStartX: 0
     property real dragStartY: 0
@@ -78,7 +78,7 @@ PanelWindow {
         const activeWs = root.activeWorkspaceId;
         const filtered = root.windows.filter(w => {
             const winWsId = (w.workspace && w.workspace.id !== undefined) ? w.workspace.id : -1;
-            return winWsId === activeWs;
+            return winWsId === activeWs && w.mapped && !w.hidden;
         });
         
         
@@ -139,7 +139,7 @@ PanelWindow {
 
     TempScreenshotProcess {
         id: screenshotProc
-        running: true
+        running: false
         screen: root.screen
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
@@ -163,7 +163,7 @@ PanelWindow {
     
     Process {
         id: checkRecordingProc
-        running: isRecording
+        running: false
         command: ["pidof", "wf-recorder"]
         onExited: (exitCode, exitStatus) => {
             root.preparationDone = !screenshotProc.running
@@ -191,6 +191,14 @@ PanelWindow {
     }
 
     Component.onCompleted: {
+        Qt.callLater(() => {
+            if (root.isRecording) checkRecordingProc.running = true;
+            if (root.action === actionRecordFullscreenWithSound) {
+                if (!checkRecordingProc.running) root.preparationDone = true;
+            } else if (root.screen) {
+                screenshotProc.running = true;
+            }
+        });
     }
 
     /*
@@ -230,23 +238,34 @@ PanelWindow {
         }
 
         
+        // Ensure preview overlay opens on the exact screen where the capture occurred
+        GlobalStates.activeScreen = root.screen;
+
+        // wf-recorder expects global Wayland logical coordinates; magick crop expects monitor-local physical pixels
+        const cmdX = root.isRecording ? Math.round(root.monitorOffsetX + root.regionX) : (root.regionX * root.monitorScale);
+        const cmdY = root.isRecording ? Math.round(root.monitorOffsetY + root.regionY) : (root.regionY * root.monitorScale);
+        const cmdW = root.isRecording ? Math.round(root.regionWidth) : (root.regionWidth * root.monitorScale);
+        const cmdH = root.isRecording ? Math.round(root.regionHeight) : (root.regionHeight * root.monitorScale);
+
         const actionResult = ScreenshotAction.getCommand(
-            root.regionX * root.monitorScale,
-            root.regionY * root.monitorScale,
-            root.regionWidth * root.monitorScale,
-            root.regionHeight * root.monitorScale,
+            cmdX,
+            cmdY,
+            cmdW,
+            cmdH,
             root.screenshotPath,
-            actionEnum
+            actionEnum,
+            "",
+            root.screen ? root.screen.name : ""
         )
         
         root.visible = false; // Hide immediately
         if (root.isRecording) {
-            const rx = Math.round(root.regionX * root.monitorScale);
-            const ry = Math.round(root.regionY * root.monitorScale);
-            const rw = Math.round(root.regionWidth * root.monitorScale);
-            const rh = Math.round(root.regionHeight * root.monitorScale);
+            const localX = Math.round(root.regionX);
+            const localY = Math.round(root.regionY);
             ScreenRecord.active = true;
-            ScreenRecord.geometry = root.action === actionRecordFullscreenWithSound ? "fullscreen" : `${rx},${ry} ${rw}x${rh}`;
+            ScreenRecord.monitorName = root.screen ? root.screen.name : "";
+            ScreenRecord.geometry = root.action === actionRecordFullscreenWithSound ? "fullscreen" : `${cmdX},${cmdY} ${cmdW}x${cmdH}`;
+            ScreenRecord.markerGeometry = root.action === actionRecordFullscreenWithSound ? "fullscreen" : `${localX},${localY} ${cmdW}x${cmdH}`;
         }
         root.finalScreenshotPath = actionResult.targetPath;
         cropProcess.command = actionResult.command;

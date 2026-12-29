@@ -30,8 +30,8 @@ PanelWindow {
         bottom: true
     }
 
-    implicitWidth: 450 * Appearance.effectiveScale
-    implicitHeight: 550 * Appearance.effectiveScale
+    implicitWidth: Math.min(450 * Appearance.effectiveScale, (targetScreen ? targetScreen.width : 1920) - 16 * Appearance.effectiveScale)
+    implicitHeight: Math.min(550 * Appearance.effectiveScale, (targetScreen ? targetScreen.height : 1080) - 16 * Appearance.effectiveScale)
 
     color: "transparent"
     visible: imagePath !== "" && !isDeleting

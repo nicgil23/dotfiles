@@ -26,7 +26,7 @@ Singleton {
     property string imageSearchEngineBaseUrl: (Config.ready && Config.options?.search?.imageSearch?.imageSearchEngineBaseUrl) ? Config.options.search.imageSearch.imageSearchEngineBaseUrl : "https://lens.google.com/uploadbyurl?url="
     property string fileUploadApiEndpoint: "https://uguu.se/upload"
 
-    function getCommand(x, y, width, height, screenshotPath, action, targetPath = "") {
+    function getCommand(x, y, width, height, screenshotPath, action, targetPath = "", outputName = "") {
         // Set command for action
         const rx = Math.round(x);
         const ry = Math.round(y);
@@ -36,11 +36,13 @@ Singleton {
         const shellEscape = Functions.StringUtils.shellSingleQuoteEscape;
         
         const isCropping = (rw > 0 && rh > 0);
+        const escapedShot = `'${shellEscape(screenshotPath)}'`;
         const cropBase = isCropping
-            ? `magick ${shellEscape(screenshotPath)} -crop ${rw}x${rh}+${rx}+${ry}`
+            ? `magick ${escapedShot} -crop ${rw}x${rh}+${rx}+${ry}`
             : "";
-        const cropToStdout = isCropping ? `${cropBase} -` : `cat ${shellEscape(screenshotPath)}`;
-        const cropInPlace = isCropping ? `${cropBase} '${shellEscape(screenshotPath)}'` : "true";
+        const cropToStdout = isCropping ? `${cropBase} -` : `cat ${escapedShot}`;
+        const cropInPlace = isCropping ? `${cropBase} ${escapedShot}` : "true";
+        const outputFlag = outputName !== "" ? ` --output '${shellEscape(outputName)}'` : "";
         
         const isTemp = screenshotPath.includes("/tmp/") || screenshotPath.includes(Directories.screenshotTemp);
         const cleanup = isTemp ? `rm '${shellEscape(screenshotPath)}'` : "true";
@@ -104,15 +106,15 @@ Singleton {
                 break;
                 
             case ScreenshotAction.Action.Record:
-                cmdArray = ["bash", "-c", `'${recordScript}' --region '${slurpRegion}' --path '${shellEscape(finalRecDir)}'`];
+                cmdArray = ["bash", "-c", `'${recordScript}' --region '${slurpRegion}'${outputFlag} --path '${shellEscape(finalRecDir)}'`];
                 break;
                 
             case ScreenshotAction.Action.RecordWithSound:
-                cmdArray = ["bash", "-c", `'${recordScript}' --region '${slurpRegion}' --sound --path '${shellEscape(finalRecDir)}'`];
+                cmdArray = ["bash", "-c", `'${recordScript}' --region '${slurpRegion}' --sound${outputFlag} --path '${shellEscape(finalRecDir)}'`];
                 break;
             
             case ScreenshotAction.Action.RecordFullscreenWithSound:
-                cmdArray = ["bash", "-c", `'${recordScript}' --fullscreen --sound --path '${shellEscape(finalRecDir)}'`];
+                cmdArray = ["bash", "-c", `'${recordScript}' --fullscreen --sound${outputFlag} --path '${shellEscape(finalRecDir)}'`];
                 break;
 
             case ScreenshotAction.Action.QRCode:

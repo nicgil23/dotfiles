@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 import "../core"
 import "../core/functions" as Functions
@@ -23,9 +24,13 @@ Singleton {
             const tempDir = Functions.FileUtils.trimFileProtocol(Directories.screenshotTemp);
             const tempPath = `${tempDir}/full-${Date.now()}.png`;
             const copyCmd = autoCopy ? ` | tee >(wl-copy)` : "";
+            const focusedName = Hyprland.focusedMonitor?.name ?? "";
+            const matchedScreen = focusedName ? Quickshell.screens.find(s => s.name === focusedName) : null;
+            if (matchedScreen) GlobalStates.activeScreen = matchedScreen;
+            const grimCmd = focusedName !== "" ? `grim -o '${Functions.StringUtils.shellSingleQuoteEscape(focusedName)}' -` : `grim -`;
             const bashCmd = autoSave
-                ? `mkdir -p "${tempDir}" && mkdir -p "${finalSaveDir}" && grim - | tee "${tempPath}" ${copyCmd} > "${finalSaveDir}/Screenshot_$(date +%Y-%m-%d-%H-%M-%S).png"`
-                : `mkdir -p "${tempDir}" && grim - | tee "${tempPath}" ${copyCmd} > /dev/null`;
+                ? `mkdir -p "${tempDir}" && mkdir -p "${finalSaveDir}" && ${grimCmd} | tee "${tempPath}" ${copyCmd} > "${finalSaveDir}/Screenshot_$(date +%Y-%m-%d-%H-%M-%S).png"`
+                : `mkdir -p "${tempDir}" && ${grimCmd} | tee "${tempPath}" ${copyCmd} > /dev/null`;
 
             root._pendingFullPath = tempPath;
             fullScreenshotProc.command = ["bash", "-c", bashCmd];
