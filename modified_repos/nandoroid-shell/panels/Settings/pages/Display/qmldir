@@ -1,2 +1,7 @@
 DisplaySettings 1.0 DisplaySettings.qml
 DisplayEyeCare 1.0 DisplayEyeCare.qml
+DisplayCanvas 1.0 DisplayCanvas.qml
+DisplayMonitorConfig 1.0 DisplayMonitorConfig.qml
+DisplayWorkspaces 1.0 DisplayWorkspaces.qml
+DisplayPresets 1.0 DisplayPresets.qml
+DisplayIdentifyOverlay 1.0 DisplayIdentifyOverlay.qml

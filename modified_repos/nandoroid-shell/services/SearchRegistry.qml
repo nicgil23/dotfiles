@@ -26,7 +26,7 @@ Item {
     property bool isIndexing: pageFile.currentIndex < pageFile.files.length && pageFile.files.length > 0
     property var pendingJump: null
 
-    readonly property int _indexVersion: 3
+    readonly property int _indexVersion: 4
     readonly property string _indexCachePath: Directories.genericCache + "/nandoroid/search_index.json"
 
     readonly property var settingsFiles: [
@@ -38,6 +38,10 @@ Item {
         { file: "panels/Settings/pages/Audio/AudioSettings.qml", pageIndex: 2 },
         { file: "panels/Settings/pages/Audio/SysSounds.qml", pageIndex: 2 },
         { file: "panels/Settings/pages/Display/DisplaySettings.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/Display/DisplayCanvas.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/Display/DisplayMonitorConfig.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/Display/DisplayWorkspaces.qml", pageIndex: 3 },
+        { file: "panels/Settings/pages/Display/DisplayPresets.qml", pageIndex: 3 },
         { file: "panels/Settings/pages/Display/DisplayEyeCare.qml", pageIndex: 3 },
         { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperCycle.qml", pageIndex: 4 },
         { file: "panels/Settings/pages/WallpaperStyle/WsWallpaperTransition.qml", pageIndex: 4 },

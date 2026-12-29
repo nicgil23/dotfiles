@@ -31,6 +31,7 @@ Singleton {
 
     // Presets
     property string presetsPath: `${shellConfig}/presets`
+    property string displayPresetsPath: `${shellConfig}/display-presets`
     property string presetsScriptPath: `${Quickshell.shellPath("scripts")}/presets.sh`
 
     // Matugen colors path
@@ -58,6 +59,7 @@ Singleton {
             "mkdir", "-p",
             `${shellConfig}`,
             `${presetsPath}`,
+            `${displayPresetsPath}`,
             `${screenshotTemp}`,
             `${genCache}/nandoroid/thumbnails`,
             `${genCache}/nandoroid/coverArt`,

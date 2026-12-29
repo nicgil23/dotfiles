@@ -12,6 +12,11 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 2 * Appearance.effectiveScale
 
+    SearchHandler {
+        searchString: "Eye Care"
+        aliases: ["Night Light", "Color Temperature", "Warmth", "Blue Light"]
+    }
+
     RowLayout {
         spacing: 12 * Appearance.effectiveScale
         Layout.bottomMargin: 8 * Appearance.effectiveScale

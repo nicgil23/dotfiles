@@ -53,6 +53,7 @@ import "panels/FloatingLyrics"
 import "panels/DatePicker"
 import "panels/TimePicker"
 import "panels/Settings"
+import "panels/Settings/pages/Display"
 import "panels/NetworkDialog"
 
 import QtQuick
@@ -67,6 +68,7 @@ ShellRoot {
     readonly property var _caffeine: Caffeine
     readonly property var _versionService: VersionService
     readonly property var _idle: Idle
+    readonly property var _displayService: DisplayService
     readonly property bool _unloadInactive: Config.ready && Config.options.system ? Config.options.system.unloadInactivePanels : true
 
     Component.onCompleted: {
@@ -197,11 +199,27 @@ ShellRoot {
 
     SpotlightLauncher {}
 
-    // ── Phase 10: Settings ──
+    // ── Phase 10: Settings & Display Identify Overlay ──
     Loader {
         active: root._unloadInactive ? GlobalStates.settingsOpen : true
         asynchronous: false
         sourceComponent: Settings {}
+    }
+    Loader {
+        active: DisplayService.identifying
+        asynchronous: false
+        sourceComponent: DisplayIdentifyOverlay {}
+    }
+
+    IpcHandler {
+        target: "display"
+        function identify() { DisplayService.identifyMonitors() }
+        function refresh() { DisplayService.refreshAll() }
+        function applyPreset(name: string) { DisplayService.applyPreset(name, false) }
+        function openSettings() {
+            GlobalStates.settingsPageIndex = 3
+            GlobalStates.activateSettings()
+        }
     }
 
 
@@ -531,7 +549,7 @@ ShellRoot {
             Connections {
                 target: GlobalStates
                 function onScreenshotTaken(path) {
-                    if (Config.options.screenshot.showPreview) {
+                    if (Config.options.screenshot.showPreview && screenshotOverlayLoader.modelData === (GlobalStates.activeScreen ?? Quickshell.screens[0])) {
                         if (screenshotOverlayLoader.active && screenshotOverlayLoader.item) {
                             screenshotOverlayLoader._hadImage = true;
                             screenshotOverlayLoader.item.imagePath = path;
