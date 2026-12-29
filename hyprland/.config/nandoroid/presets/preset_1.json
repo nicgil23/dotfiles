@@ -18,19 +18,24 @@
     },
     "autoScale": true,
     "background": {
-      "autoCycleDirectory": "~/Pictures/wallpapers",
+      "autoCycleDirectory": "file:///home/hypr/Pictures/wallpapers",
       "autoCycleEnabled": false,
       "autoCycleInterval": 60,
       "autoCycleOnlyFavorites": true,
       "cavaBars": 128,
-      "cavaOpacity": 0.15,
+      "cavaColorSource": "theme",
+      "cavaHeight": 260,
+      "cavaOpacity": 0.5,
+      "cavaSensitivity": 1,
+      "cavaStyle": "wave",
       "customFolders": [],
       "darkmode": true,
       "gridSpacing": 12,
+      "liveWallpaperBackend": "",
       "liveWallpaperPath": "",
       "matugen": true,
       "matugenCustomColor": "",
-      "matugenScheme": "scheme-neutral",
+      "matugenScheme": "scheme-rainbow",
       "matugenSource": "desktop",
       "matugenThemeFile": "",
       "randomTransitionPool": [
@@ -46,7 +51,8 @@
       "showGrid": false,
       "showSnapLines": true,
       "transition": "random",
-      "wallpaperPath": "~/Pictures/wallpapers/downloads/96YOTTEA_on_Pixiv_looking.png"
+      "wallpaperPath": "file:///home/hypr/Pictures/wallpapers/1_downloads/wallhaven-x6l7mo.jpg",
+      "wallpaperTransition": "random"
     },
     "clock": {
       "analog": {
@@ -141,6 +147,14 @@
         "size": 120,
         "timeColorStyle": "onLayer0"
       },
+      "pixel": {
+        "isVertical": true,
+        "size": 100
+      },
+      "pixelLocked": {
+        "isVertical": true,
+        "size": 100
+      },
       "showDesktopDate": true,
       "showLockscreenDate": false,
       "showOnDesktop": true,
@@ -206,6 +220,13 @@
       "numbers": "JetBrainsMono Nerd Font Propo",
       "title": "JetBrainsMono Nerd Font Propo"
     },
+    "githubWidget": {
+      "desktopX": -1,
+      "desktopY": -1,
+      "locked": false,
+      "showOnDesktop": false,
+      "sizeMode": "2x1"
+    },
     "globalScale": 0.9,
     "lyrics": {
       "contextLines": 3,
@@ -229,7 +250,8 @@
       "locked": false,
       "showLyrics": false,
       "showOnDesktop": false,
-      "sizeMode": "3x2"
+      "sizeMode": "3x2",
+      "style": "default"
     },
     "screenCorners": {
       "mode": 1,
@@ -249,10 +271,11 @@
       "locked": false,
       "showOnDesktop": false,
       "sizeMode": "3x1"
-    }
+    },
+    "widgetZ": []
   },
   "bar": {
-    "avatar_path": "~/.config/hypr/img/nerd_emoji.jpg",
+    "avatar_path": "/home/hypr/dotfiles/hyprland/.config/hypr/img/nerd_emoji.jpg",
     "distroIcon": "arch-symbolic",
     "networkSpeedInterval": 3000,
     "network_speed_unit": "MB",
@@ -264,6 +287,7 @@
     "low": 20
   },
   "dock": {
+    "attachedRoundCorner": true,
     "autoHide": true,
     "autoHideMode": 0,
     "backgroundStyle": 1,
@@ -279,19 +303,25 @@
       "kitty",
       "helium",
       "vesktop",
-      "spotify",
-      "anki"
+      "tauonmb"
     ],
-    "pinnedOnStartup": true,
+    "pinnedOnStartup": false,
+    "previewThreshold": 3,
     "scale": 1,
     "showLauncher": true,
-    "showMedia": true,
+    "showMedia": false,
     "showOnlyInDesktop": false,
     "showOverview": true,
     "showPinButton": true,
     "showShadow": true
   },
   "gameModeState": {
+    "autoDnd": true,
+    "autoPerformance": true,
+    "keepAwake": true,
+    "prevCaffeine": false,
+    "prevPowerProfile": "daily",
+    "prevSilent": false,
     "previousLayout": "",
     "previousLiveWallpaperPath": ""
   },
@@ -311,8 +341,12 @@
     "ui": "auto"
   },
   "lock": {
+    "cavaColorSource": "theme",
+    "cavaHeight": 260,
     "cavaOpacity": 0.15,
-    "fgPreferencesJson": "{}",
+    "cavaSensitivity": 1,
+    "cavaStyle": "wave",
+    "fgPreferencesJson": "{\"/home/hypr/Pictures/wallpapers/downloads/wallhaven-x6l7mo.jpg\":true,\"/home/hypr/Pictures/wallpapers/downloads/96YOTTEA_on_Pixiv_looking.png\":true,\"/home/hypr/Pictures/wallpapers/downloads/Frieren-4.png\":true,\"/home/hypr/Pictures/wallpapers/downloads/wallhaven-nedwe8.jpg\":true,\"/home/hypr/Pictures/wallpapers/2_wallpapers-yuki/night_city_bridge.png\":false,\"/home/hypr/Pictures/wallpapers/1_downloads/mounatain5.jpg\":true,\"/home/hypr/Pictures/wallpapers/1_downloads/wallhaven-x6l7mo.jpg\":true,\"/home/hypr/Pictures/wallpapers/3_wallpapers-catppuccin-mocha/Steam_Predictor_1.jpg\":true}",
     "foregroundPath": "",
     "launchOnStartup": false,
     "security": {
@@ -327,16 +361,24 @@
     "showWidgets": true,
     "useHyprlock": false,
     "useSeparateWallpaper": false,
-    "wallpaperPath": "~/Pictures/wallpapers/downloads/96YOTTEA_on_Pixiv_looking.png",
+    "wallpaperPath": "file:///home/hypr/Pictures/wallpapers/1_downloads/wallhaven-x6l7mo.jpg",
     "weather": {
       "textColorMode": "adaptive"
     }
   },
   "media": {
     "enableMediaHover": true,
+    "filterDuplicatePlayers": true,
     "notchMediaStyle": "full",
     "priority": "",
     "showMediaCard": true
+  },
+  "mpvpaper": {
+    "autoPause": true,
+    "mute": false,
+    "scaling": "fill",
+    "speed": 1,
+    "volume": 15
   },
   "nightMode": {
     "active": false,
@@ -348,7 +390,18 @@
     "hostModule": "distroIcon",
     "timeout_ms": 2000
   },
-  "overview": null,
+  "overview": {
+    "centerIcons": true,
+    "columns": 5,
+    "enable": true,
+    "niriScale": 0.5,
+    "orderBottomUp": false,
+    "orderRightLeft": false,
+    "rows": 2,
+    "scale": 0.15,
+    "style": "default",
+    "workspaceSpacing": 10
+  },
   "panels": {
     "keep_left_sidebar_loaded": false,
     "keep_right_sidebar_loaded": true
@@ -367,8 +420,8 @@
     "displayName": ""
   },
   "quickSettings": {
-    "caffeineActive": false,
-    "caffeineMode": 0,
+    "caffeineActive": true,
+    "caffeineMode": 2,
     "quickActionsPosition": "top",
     "showBanner": false,
     "showPerformanceStats": true,
@@ -379,7 +432,7 @@
       },
       {
         "size": 2,
-        "type": "bluetooth"
+        "type": "powerProfile"
       },
       {
         "size": 1,
@@ -387,7 +440,7 @@
       },
       {
         "size": 2,
-        "type": "powerProfile"
+        "type": "bluetooth"
       },
       {
         "size": 1,
@@ -443,15 +496,15 @@
       },
       {
         "size": 1,
-        "type": "warp"
-      },
-      {
-        "size": 1,
-        "type": "autoHideBar"
+        "type": "dnd"
       },
       {
         "size": 1,
         "type": "windowLayout"
+      },
+      {
+        "size": 1,
+        "type": "warp"
       }
     ]
   },
@@ -484,8 +537,8 @@
   "screenshot": {
     "autoCopy": true,
     "autoSave": true,
-    "recordPath": "~/Videos/Recordings",
-    "savePath": "~/Pictures/Screenshots",
+    "recordPath": "file:///home/hypr/Videos/Recordings",
+    "savePath": "file:///home/hypr/Pictures/Screenshots",
     "showPreview": true
   },
   "search": {
@@ -500,13 +553,20 @@
       "imageSearchEngineBaseUrl": "https://lens.google.com/uploadbyurl?url="
     },
     "mathPrefix": "=",
+    "settingsPrefix": "<",
     "toolsPrefix": ".",
     "webPrefix": "!"
+  },
+  "sounds": {
+    "alarm": "",
+    "notification": "",
+    "ringtone": "",
+    "theme": "freedesktop"
   },
   "statusBar": {
     "autoHide": false,
     "backgroundCornerRadius": 20,
-    "backgroundStyle": 2,
+    "backgroundStyle": 3,
     "centerModule": "clock",
     "centeredWidth": 1300,
     "height": 40,
@@ -517,11 +577,16 @@
       "activeWindow"
     ],
     "moduleStyle": "base",
+    "pcIsland": {
+      "showMediaControls": false,
+      "visualizerStyle": "dots"
+    },
     "rightModules": [
       "sysTray",
       "statusIconsGroup",
       "battery"
     ],
+    "roundedCorners": true,
     "showSystemMonitorCpu": true,
     "showSystemMonitorRam": true,
     "showSystemMonitorSwap": false,
@@ -539,7 +604,7 @@
     "bluetoothEnabled": true,
     "dndActive": false,
     "easyeffectsEnabled": false,
-    "lastUpdateCheckDate": "2026-09-02",
+    "lastUpdateCheckDate": "2026-12-29",
     "monitoredDisks": [
       {
         "alias": "System",
@@ -550,11 +615,14 @@
         "path": "/home"
       }
     ],
-    "onboardingCompleted": true
+    "notificationMode": 1,
+    "onboardingCompleted": true,
+    "unloadInactivePanels": true
   },
   "time": {
     "dateFormat": "ddd, dd/MM",
     "dateStyle": "DMY",
+    "firstDayOfWeek": 1,
     "format": "hh:mm",
     "longDateFormat": "dd/MM/yyyy",
     "timeStyle": "24H"
@@ -583,7 +651,7 @@
   },
   "workspaces": {
     "indicatorLabel": "japanese",
-    "indicatorStyle": "pill",
+    "indicatorStyle": "unified",
     "max_shown": 5,
     "transitionStyle": "slide"
   }
